@@ -10,7 +10,7 @@ import { SearchCard } from './SearchCard';
 import { useBookingSearch } from './useBookingSearch';
 
 const asset = (p: string) => `${import.meta.env.BASE_URL}assets/${p}`;
-const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 
 function useTick(now: () => string, ms = 30_000): string {
   const [t, setT] = useState(now());
