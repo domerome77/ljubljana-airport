@@ -11,7 +11,7 @@ test('passenger books Bled for 2 in demo mode and admin sees the booking', async
   await page.getByLabel('Full name').fill('E2E Traveller');
   await page.getByLabel('Email').fill('e2e@example.com');
   await page.getByLabel('I accept the terms of carriage').check();
-  await page.getByRole('button', { name: /^Pay .* with Revolut$/ }).click();
+  await page.getByRole('button', { name: /^Pay \d+\.\d{2} €$/ }).click();
   await page.getByRole('button', { name: /\(test\)$/ }).click();
   await expect(page.getByRole('heading', { name: "You're booked!" })).toBeVisible();
   await expect(page.locator('.conf-plate')).toHaveText(/^LJ-/);

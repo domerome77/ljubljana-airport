@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, type HoldResult, type PublicApi } from '../api/Api';
 import { formatEur } from '../domain/money';
 import type { Buyer, Product, Quote } from '../domain/types';
+import { PaymentMethods } from './PaymentMethods';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -107,9 +108,10 @@ export function CheckoutForm({ api, departureId, product, passengers, quote, onR
       {priceChanged && <p className="notice notice-warn" role="status">Price updated to {formatEur(held!.amount)}</p>}
       {error && <p className="notice notice-bad" role="alert">{error}</p>}
       <button type="submit" className="btn btn-primary btn-block" disabled={busy || amount === null}>
-        {busy ? 'Reserving your seats…' : `Pay ${amount !== null ? formatEur(amount) : ''} with Revolut`}
+        {busy ? 'Reserving your seats…' : `Pay ${amount !== null ? formatEur(amount) : ''}`.trim()}
       </button>
-      <p className="secure">Seats are held for 15 minutes while you pay · Card, Apple Pay, Google Pay via Revolut</p>
+      <PaymentMethods />
+      <p className="secure">Your seats are held for 15 minutes while you pay.</p>
     </form>
   );
 }

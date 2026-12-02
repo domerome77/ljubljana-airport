@@ -108,3 +108,8 @@
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--on-dark-muted); cursor: pointer; }
 .check input { width: 20px; height: 20px; accent-color: var(--pink); margin-top: 1px; flex: none; }
 .step-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.pay-methods { display: flex; flex-direction: column; gap: 8px; }
+.pay-methods-label { font-size: 13px; color: var(--on-dark-faint); }
+.pay-methods ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pay-methods li { display: inline-flex; align-items: center; gap: 6px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700;
+  border-radius: 6px; padding: 5px 9px; line-height: 1; }

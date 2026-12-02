@@ -1,6 +1,6 @@
 export const STEPS = [
   { title: 'Choose your van', text: 'Pick Ljubljana or Bled, shared or private, and the departure that suits you. You see exactly how many seats are left.' },
-  { title: 'Pay with Revolut', text: 'Card, Apple Pay or Google Pay. No account needed — just your email for the ticket and the invoice.' },
+  { title: 'Pay securely online', text: 'Credit card (Visa, Mastercard), Apple Pay, Google Pay or Revolut Pay. No account needed — just your email for the ticket and the invoice.' },
   { title: 'Find your van by its plate', text: 'Your ticket shows the licence plate and where the vans are parked. Tell the driver your address in Ljubljana or Bled.' },
 ];
 

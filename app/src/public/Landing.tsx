@@ -92,7 +92,7 @@ export function Landing({ api, now }: { api: PublicApi; now: () => string }) {
         <div className="wrap">
           <span><Check />Live seat availability</span>
           <span><Check />Drop-off at your address</span>
-          <span><Check />Pay securely with Revolut</span>
+          <span><Check />Card, Apple Pay &amp; Google Pay</span>
           <span><Check />No account needed</span>
         </div>
       </section>

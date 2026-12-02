@@ -73,7 +73,16 @@ test('a changed price needs a second confirmation before paying', async () => {
   await userEvent.click(payBtn());
   expect(await screen.findByText('Price updated to 40.00 €')).toBeInTheDocument();
   expect(redirect).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole('button', { name: 'Pay 40.00 € with Revolut' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Pay 40.00 €' }));
   await waitFor(() => expect(redirect).toHaveBeenCalled());
   expect(api.hold).toHaveBeenCalledTimes(1);
+});
+
+test('pay button shows only the amount, with accepted payment options listed below', () => {
+  setup();
+  expect(screen.getByRole('button', { name: 'Pay 24.00 €' })).toBeInTheDocument();
+  const methods = screen.getByRole('list', { name: 'Accepted payment methods' });
+  for (const m of ['Credit card', 'Visa', 'Mastercard', 'Apple Pay', 'Google Pay', 'Revolut Pay']) {
+    expect(methods).toHaveTextContent(m);
+  }
 });
