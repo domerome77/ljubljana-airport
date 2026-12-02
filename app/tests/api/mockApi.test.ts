@@ -172,3 +172,17 @@ test('ticket uses the real LJU meeting-point map and shuttle points 1–2 direct
   expect(s.meetingPoint.imageUrl).toBe('assets/meeting-point-lju.jpg');
   expect(s.meetingPoint.text).toContain('GoOpti shuttle points 1–2');
 });
+
+test('online payments switch: off refuses web holds and checkout, desk still sells', async () => {
+  const { api, d } = await setup();
+  expect(await api.paymentStatus()).toEqual({ onlinePaymentsEnabled: true });
+  const early = await api.hold({ departureId: d.id, product: 'shared', passengers: 1, buyer, channel: 'web' });
+  await api.signIn('admin@demo', 'demo');
+  await api.saveSettings({ ...(await api.getSettings()), onlinePaymentsEnabled: false });
+  await api.signOut();
+  expect(await api.paymentStatus()).toEqual({ onlinePaymentsEnabled: false });
+  expect(await codeOf(api.hold({ departureId: d.id, product: 'shared', passengers: 1, buyer: { ...buyer, email: 'b@example.com' }, channel: 'web' }))).toBe('PAYMENTS_OFF');
+  expect(await codeOf(api.startCheckout(early.bookingId, early.token))).toBe('PAYMENTS_OFF');
+  await api.signIn('desk@demo', 'demo');
+  expect(await codeOf(api.deskBook({ departureId: d.id, product: 'shared', passengers: 1, buyer: { name: 'Walk In' }, channel: 'desk', paymentMethod: 'desk_cash' }))).toBe('OK');
+});

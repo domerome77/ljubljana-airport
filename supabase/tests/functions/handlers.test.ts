@@ -22,6 +22,7 @@ function deps(over: Partial<Deps['db']> = {}): Deps & { sent: { to: string; subj
       documents: vi.fn(async () => ({ booking: { id: 'b1', token: 'tok', buyer: { name: 'Ana', email: 'ana@example.com' } }, view, invoice, creditNote: null })),
       bookingIdsOfDeparture: vi.fn(async () => ['b1']),
       logEmail: vi.fn(async () => {}),
+      onlinePaymentsEnabled: vi.fn(async () => true),
       ...over,
     },
     revolut: vi.fn(async () => ({ id: 'ord_1', checkoutUrl: 'https://checkout.revolut.com/payment-link/x' })),
@@ -131,4 +132,10 @@ test('a broken invoice PDF still lets the ticket email go out', async () => {
   expect((await handleWebhook(d, body, signed(body))).status).toBe(204);
   expect(d.sent).toHaveLength(1);
   expect(d.db.logEmail).toHaveBeenCalledWith(expect.objectContaining({ kind: 'invoice', status: 'failed', error: 'pdf boom' }));
+});
+
+test('create-checkout refuses when online payments are switched off', async () => {
+  const d = deps({ onlinePaymentsEnabled: vi.fn(async () => false) });
+  expect(await handleCreateCheckout(d, { bookingId: 'b1', token: 'tok' })).toMatchObject({ status: 409, body: { code: 'PAYMENTS_OFF' } });
+  expect(d.revolut).not.toHaveBeenCalled();
 });

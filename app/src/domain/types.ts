@@ -27,6 +27,8 @@ export interface Settings {
   defaultSalesCloseMinutes: number; holdMinutes: number; maxPassengersOnline: number;
   company: CompanyInfo; vatRate: number; invoicePrefix: string;
   meetingPoint: { imageUrl: string; text: string }; supportPhone: string;
+  /** Off = passengers can't book online (desk sales continue). */
+  onlinePaymentsEnabled: boolean;
 }
 
 export interface BuyerCompany { name: string; address: string; vatId: string }

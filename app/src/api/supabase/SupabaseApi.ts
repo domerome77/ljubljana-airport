@@ -20,7 +20,7 @@ export interface SupabaseLike {
   };
 }
 
-const CODES: ApiErrorCode[] = ['SOLD_OUT', 'SALES_CLOSED', 'INVALID', 'NOT_FOUND', 'FORBIDDEN', 'CONFLICT'];
+const CODES: ApiErrorCode[] = ['SOLD_OUT', 'SALES_CLOSED', 'INVALID', 'NOT_FOUND', 'FORBIDDEN', 'CONFLICT', 'PAYMENTS_OFF'];
 
 interface PgError { message?: string; details?: string; context?: Response }
 
@@ -107,6 +107,11 @@ export class SupabaseApi implements Api {
 
   async startCheckout(bookingId: string, token: string): Promise<{ checkoutUrl: string }> {
     return this.invoke<{ checkoutUrl: string }>('create-checkout', { bookingId, token });
+  }
+
+  async paymentStatus(): Promise<{ onlinePaymentsEnabled: boolean }> {
+    const r = await this.call<{ onlinePaymentsEnabled: boolean }>('payment_status', {});
+    return { onlinePaymentsEnabled: r?.onlinePaymentsEnabled !== false };
   }
 
   async getBooking(bookingId: string, token: string): Promise<PublicBookingView> {

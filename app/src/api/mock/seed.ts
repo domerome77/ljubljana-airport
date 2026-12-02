@@ -14,7 +14,7 @@ export function defaultSettings(): Settings {
     },
     minSeatPrice: 5, maxSeatPrice: 60, minPrivatePrice: 30, maxPrivatePrice: 400,
     groupDiscounts: [{ minPassengers: 3, percent: 5 }, { minPassengers: 5, percent: 10 }],
-    defaultSalesCloseMinutes: 10, holdMinutes: 15, maxPassengersOnline: 8,
+    defaultSalesCloseMinutes: 10, holdMinutes: 15, maxPassengersOnline: 8, onlinePaymentsEnabled: true,
     company: {
       name: 'Markun Borut d.o.o.', address: 'Address to be provided', vatId: 'SI00000000', regNo: '0000000000',
       iban: 'SI56 0000 0000 0000 000', email: 'info@example.com', phone: '+386 00 000 000',

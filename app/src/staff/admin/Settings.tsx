@@ -36,6 +36,16 @@ export function SettingsPage({ api }: { api: Api }) {
       <div className="page-head"><h1>Prices &amp; settings</h1><button className="btn btn-primary">Save settings</button></div>
       {msg && <p className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status">{msg.text}</p>}
       <section className="panel form-stack">
+        <h2 style={{ margin: 0 }}>Online sales</h2>
+        <label className="switch-row">
+          <input type="checkbox" role="switch" aria-label="Online payments" checked={s.onlinePaymentsEnabled !== false}
+            onChange={(e) => set({ onlinePaymentsEnabled: e.target.checked })} />
+          <span className="switch-track" aria-hidden="true" />
+          <span><strong>Online payments {s.onlinePaymentsEnabled !== false ? 'on' : 'off'}</strong><br />
+            <small className="muted">When off, passengers still see departures but can't book or pay online. Desk sales keep working. Takes effect after you save.</small></span>
+        </label>
+      </section>
+      <section className="panel form-stack">
         <h2 style={{ margin: 0 }}>Default prices per route</h2>
         <p className="muted" style={{ margin: 0 }}>Used when creating new departures. Existing departures keep their own prices.</p>
         {ROUTES.map(([r, name]) => (

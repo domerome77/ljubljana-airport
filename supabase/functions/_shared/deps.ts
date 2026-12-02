@@ -55,6 +55,11 @@ export function makeDeps(sb: SupabaseClient = serviceClient()): Deps {
         const { data } = await sb.from('bookings').select('id').eq('departure_id', departureId).in('status', ['paid', 'paid_overbooked']);
         return ((data ?? []) as { id: string }[]).map((r) => r.id);
       },
+      async onlinePaymentsEnabled() {
+        const { data, error } = await sb.from('settings').select('data').eq('id', 1).single();
+        if (error) throw new Error(error.message);
+        return (data as { data: { onlinePaymentsEnabled?: boolean } }).data.onlinePaymentsEnabled !== false;
+      },
       async logEmail(e) {
         await sb.from('email_log').insert({ booking_id: e.bookingId, kind: e.kind, to_email: e.to, status: e.status, provider_id: e.providerId, error: e.error });
         if (e.status === 'sent' && (e.kind === 'invoice' || e.kind === 'credit_note')) {

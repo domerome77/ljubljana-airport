@@ -88,3 +88,10 @@ test('a sold-out error during checkout stays visible and the chosen departure is
   expect(screen.getByText('Those seats were just taken — please pick another departure')).toBeInTheDocument();
   expect(screen.getByLabelText('Full name')).toHaveValue('Ana');
 });
+
+test('when online payments are off, departures still show but booking is paused', async () => {
+  renderLanding(fakeApi({ paymentStatus: vi.fn(async () => ({ onlinePaymentsEnabled: false })) }));
+  await waitFor(() => expect(depButton('14:30')).toHaveAttribute('aria-pressed', 'true'));
+  expect(await screen.findByText(/Online booking is paused/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+});

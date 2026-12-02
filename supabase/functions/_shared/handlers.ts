@@ -22,6 +22,7 @@ export interface Deps {
     documents(id: string): Promise<Documents>;
     bookingIdsOfDeparture(departureId: string): Promise<string[]>;
     logEmail(e: EmailLog): Promise<void>;
+    onlinePaymentsEnabled(): Promise<boolean>;
   };
   revolut(o: RevolutOrderInput): Promise<{ id: string; checkoutUrl: string }>;
   send(m: EmailMessage): Promise<{ id: string }>;
@@ -39,6 +40,9 @@ export async function handleCreateCheckout(deps: Deps, body: { bookingId?: strin
   if (!body?.bookingId || !body?.token) return err(400, 'INVALID', 'Missing booking');
   const b = await deps.db.getHeldBooking(body.bookingId, body.token);
   if (!b) return err(404, 'NOT_FOUND', 'Booking not found');
+  if (!(await deps.db.onlinePaymentsEnabled())) {
+    return err(409, 'PAYMENTS_OFF', 'Online booking is paused right now — please buy your ticket at the GoOpti desk in arrivals');
+  }
   if (b.status !== 'held' || !b.holdExpiresAt || Date.parse(b.holdExpiresAt) <= deps.env.now()) {
     return err(409, 'SALES_CLOSED', 'Your reservation expired — please choose your departure again');
   }

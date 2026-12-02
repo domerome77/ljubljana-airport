@@ -132,3 +132,14 @@ test('rides that already left are labelled Departed on the board and in the list
   renderAdmin(api, '/admin/departures');
   expect(await screen.findByTestId(`dep-${past.id}`)).toHaveTextContent('Departed');
 });
+
+test('admin can switch online payments off', async () => {
+  const { api } = await makeApi();
+  renderAdmin(api, '/admin/settings');
+  const toggle = await screen.findByRole('switch', { name: 'Online payments' });
+  expect(toggle).toBeChecked();
+  await userEvent.click(toggle);
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText('Settings saved')).toBeInTheDocument();
+  expect(await api.paymentStatus()).toEqual({ onlinePaymentsEnabled: false });
+});

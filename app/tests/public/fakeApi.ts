@@ -32,6 +32,7 @@ export function fakeApi(overrides: Partial<PublicApi> = {}): PublicApi {
     hold: vi.fn(async () => ({ bookingId: 'bk1', token: 'tok', amount: 24, lines: [], holdExpiresAt: NOW })),
     startCheckout: vi.fn(async () => ({ checkoutUrl: 'https://checkout.revolut.com/pay/x' })),
     getBooking: vi.fn(async () => paidView),
+    paymentStatus: vi.fn(async () => ({ onlinePaymentsEnabled: true })),
     ...overrides,
   };
 }

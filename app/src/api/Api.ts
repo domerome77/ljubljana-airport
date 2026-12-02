@@ -3,7 +3,7 @@ import type {
   Settings, StaffRole, Vehicle,
 } from '../domain/types';
 
-export type ApiErrorCode = 'SOLD_OUT' | 'SALES_CLOSED' | 'INVALID' | 'NOT_FOUND' | 'FORBIDDEN' | 'CONFLICT' | 'NETWORK';
+export type ApiErrorCode = 'SOLD_OUT' | 'SALES_CLOSED' | 'INVALID' | 'NOT_FOUND' | 'FORBIDDEN' | 'CONFLICT' | 'NETWORK' | 'PAYMENTS_OFF';
 
 export class ApiError extends Error {
   constructor(public code: ApiErrorCode, message?: string) {
@@ -27,6 +27,7 @@ export interface PublicApi {
   hold(input: HoldInput): Promise<HoldResult>;
   startCheckout(bookingId: string, token: string): Promise<{ checkoutUrl: string }>;
   getBooking(bookingId: string, token: string): Promise<PublicBookingView>;
+  paymentStatus(): Promise<{ onlinePaymentsEnabled: boolean }>;
 }
 
 export interface StaffUser { id: string; email: string; role: StaffRole; displayName: string }

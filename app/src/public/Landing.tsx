@@ -62,6 +62,12 @@ export function Landing({ api, now }: { api: PublicApi; now: () => string }) {
   const [step, setStep] = useState<'search' | 'details'>('search');
   const search = useBookingSearch(api, 30_000, step === 'details');
   const nowIso = useTick(now);
+  const [paymentsOn, setPaymentsOn] = useState(true);
+  useEffect(() => {
+    let live = true;
+    api.paymentStatus().then((r) => { if (live) setPaymentsOn(r.onlinePaymentsEnabled); }).catch(() => {});
+    return () => { live = false; };
+  }, [api, search.departures]);
   const shared = search.departures.map((d) => d.sharedFromPrice).filter((x): x is number => x !== null);
   const priv = search.departures.map((d) => d.privatePrice).filter((x): x is number => x !== null);
   const sharedFrom = shared.length ? Math.min(...shared) : null;
@@ -103,10 +109,13 @@ export function Landing({ api, now }: { api: PublicApi; now: () => string }) {
           <div className="book-card" id="book">
             <h2 className="book-title">Find your ride</h2>
             <SearchCard search={search} now={nowIso}>
-              {search.selectedId && step === 'search' && (
+              {!paymentsOn && (
+                <p className="notice notice-warn" role="status">Online booking is paused right now. You can buy your ticket at the GoOpti desk in the arrivals hall.</p>
+              )}
+              {paymentsOn && search.selectedId && step === 'search' && (
                 <button type="button" className="btn btn-primary btn-block" disabled={!search.quote} onClick={() => setStep('details')}>Continue</button>
               )}
-              {search.selectedId && step === 'details' && (
+              {paymentsOn && search.selectedId && step === 'details' && (
                 <>
                   <CheckoutForm key={`${search.selectedId}-${search.product}-${search.passengers}`} api={api} departureId={search.selectedId}
                     product={search.product} passengers={search.passengers} quote={search.quote} onRefresh={() => void search.refresh()} />

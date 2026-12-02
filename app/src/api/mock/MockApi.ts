@@ -23,6 +23,8 @@ export interface MockApiOptions {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ACTIVE: BookingStatus[] = ['paid', 'paid_overbooked'];
 
+const PAYMENTS_OFF_MSG = 'Online booking is paused right now — please buy your ticket at the GoOpti desk in arrivals';
+
 export class MockApi implements Api {
   readonly isDemo = true;
   private state: DemoState;
@@ -126,6 +128,12 @@ export class MockApi implements Api {
   }
 
   // ---------- public ----------
+  private paymentsOn(): boolean { return this.state.settings.onlinePaymentsEnabled !== false; }
+
+  async paymentStatus(): Promise<{ onlinePaymentsEnabled: boolean }> {
+    return { onlinePaymentsEnabled: this.paymentsOn() };
+  }
+
   async listDepartures(routeCode: RouteCode): Promise<PublicDeparture[]> {
     const route = this.state.routes.find((r) => r.code === routeCode);
     if (!route) return [];
@@ -159,6 +167,7 @@ export class MockApi implements Api {
     const { departureId, product, passengers, buyer, channel } = input;
     const s = this.state.settings;
     if (channel === 'desk') this.requireRole('desk', 'admin');
+    if (channel === 'web' && !this.paymentsOn()) throw new ApiError('PAYMENTS_OFF', PAYMENTS_OFF_MSG);
     if (!buyer.name?.trim()) throw new ApiError('INVALID', 'Name is required');
     if (channel === 'web' && !EMAIL_RE.test(buyer.email ?? '')) throw new ApiError('INVALID', 'Email is required');
     if (buyer.email && !EMAIL_RE.test(buyer.email)) throw new ApiError('INVALID', 'Email is invalid');
@@ -195,6 +204,7 @@ export class MockApi implements Api {
 
   async startCheckout(bookingId: string, token: string): Promise<{ checkoutUrl: string }> {
     const b = this.findBooking(bookingId, token);
+    if (!this.paymentsOn()) throw new ApiError('PAYMENTS_OFF', PAYMENTS_OFF_MSG);
     if (!this.isActive(b) || b.status !== 'held') throw new ApiError('SALES_CLOSED', 'Your reservation expired');
     return { checkoutUrl: `#/booking/${b.id}?t=${b.token}&demo=pay` };
   }

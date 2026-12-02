@@ -1,6 +1,6 @@
 -- LJU Airport Shuttle — business functions.
 -- Rules mirror app/src/domain/*.ts and app/src/api/mock/MockApi.ts; the shared vectors keep pricing in sync.
--- Errors: RAISE with MESSAGE = code (SOLD_OUT | SALES_CLOSED | INVALID | NOT_FOUND | FORBIDDEN | CONFLICT), DETAIL = human text.
+-- Errors: RAISE with MESSAGE = code (SOLD_OUT | SALES_CLOSED | INVALID | NOT_FOUND | FORBIDDEN | CONFLICT | PAYMENTS_OFF), DETAIL = human text.
 
 create or replace function _err(p_code text, p_detail text default null) returns void
 language plpgsql as $$
@@ -116,6 +116,12 @@ $$;
 
 -- ---------------------------------------------------------------- public API
 
+create or replace function _payments_on() returns boolean
+language sql stable security definer set search_path = public as $$ select coalesce((_settings()->>'onlinePaymentsEnabled')::boolean, true) $$;
+
+create or replace function payment_status() returns jsonb
+language sql stable security definer set search_path = public as $$ select jsonb_build_object('onlinePaymentsEnabled', _payments_on()) $$;
+
 create or replace function list_departures(p_route text)
 returns table (id uuid, route_code text, departs_at timestamptz, seats_left int, capacity int, shared_from_price numeric, private_price numeric)
 language sql stable security definer set search_path = public as $$
@@ -150,6 +156,9 @@ declare
 begin
   if p_channel not in ('web', 'desk') then perform _err('INVALID', 'Unknown channel'); end if;
   if p_channel = 'desk' then perform _require(array['desk', 'admin']); end if;
+  if p_channel = 'web' and not _payments_on() then
+    perform _err('PAYMENTS_OFF', 'Online booking is paused right now — please buy your ticket at the GoOpti desk in arrivals');
+  end if;
   if p_product not in ('shared', 'private') then perform _err('INVALID', 'Unknown product'); end if;
   if coalesce(trim(p_buyer->>'name'), '') = '' then perform _err('INVALID', 'Name is required'); end if;
   if p_channel = 'web' and (email is null or email !~ re) then perform _err('INVALID', 'Email is required'); end if;
