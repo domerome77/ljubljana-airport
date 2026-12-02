@@ -37,8 +37,8 @@
 .dep-list { display: flex; flex-direction: column; gap: 8px; }
 .dep { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 14px; width: 100%; text-align: left; cursor: pointer;
   background: var(--dark-2); border: 2px solid transparent; border-radius: 12px; padding: 12px 14px; color: #fff; }
-.dep:hover:not(:disabled) { border-color: var(--dark-3); background: #303030; }
-.dep[aria-pressed='true'] { background: #fff; color: var(--ink); border-color: var(--pink); }
+@media (hover: hover) { .dep:not([aria-pressed='true']):not(:disabled):hover { border-color: var(--dark-3); background: #303030; } }
+.dep[aria-pressed='true'], .dep[aria-pressed='true']:hover { background: #fff; color: var(--ink); border-color: var(--pink); }
 .dep:disabled { opacity: .45; cursor: not-allowed; }
 .dep-time { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .dep-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 14px; color: var(--on-dark-muted); }
