@@ -3,5 +3,5 @@ import App from '../src/App';
 
 test('renders the landing heading', () => {
   render(<App />);
-  expect(screen.getByText(/Airport transfers/i)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: /Your airport transfer/i })).toBeInTheDocument();
 });
