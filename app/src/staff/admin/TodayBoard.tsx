@@ -41,12 +41,13 @@ export function TodayBoard({ api, now, linkBase = '/admin' }: { api: Api; now: (
         <div className="board">
           {sorted.map((d) => (
             <Wrap key={d.id} to={linkBase ? `${linkBase}/manifest/${d.id}` : null} data-testid={`board-${d.id}`}
-              className={`board-card${d.problems.length ? ' problem' : ''}${d.status === 'cancelled' ? ' cancelled' : ''}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+              className={`board-card${d.problems.length ? ' problem' : ''}${d.status === 'cancelled' || Date.parse(d.departsAt) <= Date.parse(now()) ? ' cancelled' : ''}`} style={{ color: 'inherit', textDecoration: 'none' }}>
               <div className="board-top">
                 <span className="board-time">{formatLocal(d.departsAt, 'time')}</span>
                 <span className="plate">{d.plate}</span>
               </div>
-              <div className="board-route">{d.routeCode === 'LJU-BLED' ? 'LJU → Bled' : 'LJU → Ljubljana'} · {d.vehicleName}{d.status === 'cancelled' && ' · CANCELLED'}</div>
+              <div className="board-route">{d.routeCode === 'LJU-BLED' ? 'LJU → Bled' : 'LJU → Ljubljana'} · {d.vehicleName}{d.status === 'cancelled' && ' · CANCELLED'}
+                {d.status === 'scheduled' && Date.parse(d.departsAt) <= Date.parse(now()) && <span className="pill" style={{ marginLeft: 8 }}>Departed</span>}</div>
               <SeatBar d={d} />
               <div className="board-stats">{seatStats(d)} · {formatEur(d.revenue)}</div>
               {d.blockedNote && d.blockedSeats > 0 && <div className="board-stats">Blocked: {d.blockedNote}</div>}

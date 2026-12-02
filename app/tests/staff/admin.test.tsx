@@ -121,3 +121,14 @@ test('settings persist after save', async () => {
   expect(await screen.findByLabelText('Default sales close (minutes)')).toHaveValue(5);
   void at;
 });
+
+test('rides that already left are labelled Departed on the board and in the list', async () => {
+  const { api, v, lj } = await makeApi();
+  const past = await api.saveDeparture({ routeId: lj.id, vehicleId: v.id, departsAt: at(-60), sellShared: true, sellPrivate: false, privatePrice: null,
+    salesCloseMinutes: 10, blockedSeats: 0, tiers: [] });
+  const view = renderAdmin(api, '/admin');
+  expect(await screen.findByTestId(`board-${past.id}`)).toHaveTextContent('Departed');
+  view.unmount();
+  renderAdmin(api, '/admin/departures');
+  expect(await screen.findByTestId(`dep-${past.id}`)).toHaveTextContent('Departed');
+});

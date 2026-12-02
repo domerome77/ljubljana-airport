@@ -41,7 +41,7 @@ export function Departures({ api, now }: { api: Api; now: () => string }) {
           <tbody>
             {(deps.data ?? []).map((d) => (
               <tr key={d.id} data-testid={`dep-${d.id}`} style={d.status === 'cancelled' ? { opacity: 0.5 } : undefined}>
-                <td><b className="tabular" style={{ fontSize: 20 }}>{formatLocal(d.departsAt, 'time')}</b>{d.status === 'cancelled' && <div className="pill">cancelled</div>}</td>
+                <td><b className="tabular" style={{ fontSize: 20 }}>{formatLocal(d.departsAt, 'time')}</b>{d.status === 'cancelled' && <div className="pill">cancelled</div>}{d.status === 'scheduled' && Date.parse(d.departsAt) <= Date.parse(now()) && <div className="pill">Departed</div>}</td>
                 <td>{d.routeCode === 'LJU-BLED' ? 'LJU → Bled' : 'LJU → Ljubljana'}</td>
                 <td><span className="plate">{d.plate}</span> <span className="muted">{d.vehicleName}</span></td>
                 <td className="tabular">{seatStats(d)}</td>

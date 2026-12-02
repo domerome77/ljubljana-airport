@@ -1,4 +1,5 @@
-import type { Booking, Departure, Route, Settings, Vehicle } from '../../domain/types';
+import { quotePrivate, quoteShared } from '../../domain/pricing';
+import type { Booking, Departure, Route, RouteCode, Settings, Vehicle } from '../../domain/types';
 import { addDaysYmd, localYmd, toUtcFromLocal } from '../../domain/time';
 import { bookingRef, bookingToken, uuid } from '../ids';
 import type { DemoState } from './store';
@@ -48,10 +49,24 @@ export function emptyState(): DemoState {
     ],
     counters: {},
     emailLog: [],
+    seededFor: null,
   };
 }
 
-/** Realistic demo timetable: today + tomorrow, both routes, a few seats already sold. */
+const NAMES = ['Emma Schneider', 'Luca Rossi', 'Sophie Martin', 'Jan Novak', 'Olivia Smith', 'Mateo García', 'Ana Kovač', 'Noah Müller',
+  'Mia Johansson', 'Lukas Horvat', 'Chloé Dubois', 'Tomaž Zupan', 'Isabella Bianchi', 'Jakob Kranjc', 'Hannah Weber', 'Marco Ferrari',
+  'Eva Petek', 'Liam O\'Brien', 'Nina Vidmar', 'Daniel Fischer'];
+
+const TIMETABLE: Record<RouteCode, string[]> = {
+  'LJU-LJ': ['10:00', '11:00', '12:00', '13:00', '14:00', '15:30', '17:00', '18:30', '20:00', '21:00', '22:00'],
+  'LJU-BLED': ['10:30', '12:30', '14:30', '16:30', '18:30', '20:30'],
+};
+
+/**
+ * Realistic demo data, relative to "now" in Ljubljana:
+ * - the past 7 days: executed rides with paid, invoiced bookings (web + desk, some private),
+ * - today 10:00–22:00 (rides already gone show as departed), and tomorrow on sale.
+ */
 export function demoState(nowIso: string): DemoState {
   const s = emptyState();
   const vehicles: Vehicle[] = [
@@ -61,40 +76,67 @@ export function demoState(nowIso: string): DemoState {
   ];
   s.vehicles = vehicles;
   const today = localYmd(nowIso);
-  const minStart = Date.parse(nowIso) + 20 * 60_000;
-  const plan: { route: Route; times: string[] }[] = [
-    { route: s.routes[0], times: ['06:30', '07:30', '08:45', '10:00', '11:15', '12:30', '13:45', '15:00', '16:15', '17:30', '18:45', '20:00', '21:15', '22:30'] },
-    { route: s.routes[1], times: ['08:00', '10:30', '13:00', '15:30', '18:00', '20:30'] },
-  ];
-  let i = 0;
-  for (const day of [today, addDaysYmd(today, 1)]) {
-    for (const { route, times } of plan) {
-      for (const t of times) {
+  const now = Date.parse(nowIso);
+  const days = [-7, -6, -5, -4, -3, -2, -1, 0, 1].map((n) => addDaysYmd(today, n));
+  let i = 0; // departure counter
+  let j = 0; // booking counter
+  for (const day of days) {
+    const past = day < today;
+    for (const route of s.routes) {
+      for (const t of TIMETABLE[route.code]) {
         const departsAt = toUtcFromLocal(day, t);
-        if (Date.parse(departsAt) < minStart) continue;
         const v = vehicles[i % vehicles.length];
+        const blocked = !past && i % 5 === 2 ? 2 : 0;
         const dep: Departure = {
           id: uuid(), routeId: route.id, vehicleId: v.id, departsAt, capacity: v.seats, sellShared: true, sellPrivate: true,
-          privatePrice: null, salesCloseMinutes: s.settings.defaultSalesCloseMinutes, blockedSeats: i % 5 === 2 ? 2 : 0,
-          blockedNote: i % 5 === 2 ? 'Sold via GoOpti' : undefined, status: 'scheduled', tiers: s.settings.tierTemplate[route.code].map((x) => ({ ...x })),
+          privatePrice: null, salesCloseMinutes: s.settings.defaultSalesCloseMinutes, blockedSeats: blocked,
+          blockedNote: blocked ? 'Sold via GoOpti' : undefined, status: 'scheduled', tiers: s.settings.tierTemplate[route.code].map((x) => ({ ...x })),
         };
         s.departures.push(dep);
-        const sold = [0, 3, 1, 5, 0, 2][i % 6];
-        if (sold > 0) s.bookings.push(seedBooking(dep, sold, nowIso, i));
+        const gone = Date.parse(departsAt) <= now;
+        if (past || gone) {
+          if (i % 9 === 4) {
+            s.bookings.push(seedBooking(s, dep, 'private', Math.min(4, dep.capacity), 0, j++, now));
+          } else {
+            let taken = 0;
+            for (const group of [[3, 2], [2, 1, 2], [4, 1], [1, 2, 2, 1], [2, 3], [5, 1]][i % 6]) {
+              if (taken + group > dep.capacity - blocked) break;
+              s.bookings.push(seedBooking(s, dep, 'shared', group, taken, j++, now));
+              taken += group;
+            }
+          }
+        } else {
+          const sold = [0, 3, 1, 5, 0, 2][i % 6];
+          if (sold > 0) s.bookings.push(seedBooking(s, dep, 'shared', Math.min(sold, dep.capacity - blocked), 0, j++, now));
+        }
         i++;
       }
     }
   }
+  // invoice numbers in payment order, like the real system
+  const year = today.slice(0, 4);
+  let n = 0;
+  for (const b of [...s.bookings].sort((a, c) => a.paidAt!.localeCompare(c.paidAt!))) b.invoiceNumber = `${year}-${String(++n).padStart(6, '0')}`;
+  s.counters[`invoice-${year}`] = n;
+  s.seededFor = today;
   return s;
 }
 
-function seedBooking(dep: Departure, seats: number, nowIso: string, i: number): Booking {
-  const amount = seats * dep.tiers[0].pricePerSeat;
+function seedBooking(s: DemoState, dep: Departure, product: 'shared' | 'private', passengers: number, takenBefore: number, i: number, now: number): Booking {
+  const code = s.routes.find((r) => r.id === dep.routeId)!.code;
+  const q = product === 'private'
+    ? quotePrivate(s.settings.defaultPrivatePrice[code])
+    : quoteShared(dep.tiers, s.settings.defaultSeatPrice[code], takenBefore, passengers, s.settings.groupDiscounts);
+  const leadHours = [2, 5, 20, 40, 1, 8][i % 6];
+  const paidAt = new Date(Math.min(now, Date.parse(dep.departsAt) - leadHours * 3_600_000)).toISOString();
+  const name = NAMES[i % NAMES.length];
+  const desk = i % 3 === 1;
   return {
-    id: uuid(), ref: bookingRef(), token: bookingToken(), departureId: dep.id, product: 'shared', passengers: seats,
-    seatsTaken: seats, amount, breakdown: [{ label: `${seats} × ${dep.tiers[0].pricePerSeat.toFixed(2)} €`, amount }],
-    buyer: { name: `Demo Passenger ${i + 1}`, email: `passenger${i + 1}@example.com` }, channel: i % 2 ? 'desk' : 'web',
-    status: 'paid', holdExpiresAt: null, paymentMethod: i % 2 ? 'desk_card' : 'revolut', paidAt: nowIso, createdAt: nowIso,
+    id: uuid(), ref: bookingRef(), token: bookingToken(), departureId: dep.id, product, passengers,
+    seatsTaken: product === 'private' ? dep.capacity : passengers, amount: q.amount, breakdown: q.lines,
+    buyer: { name, email: desk && i % 2 ? undefined : `${name.split(' ')[0].toLowerCase().normalize('NFD').replace(/[^a-z]/g, '')}${i}@example.com` },
+    channel: desk ? 'desk' : 'web', status: 'paid', holdExpiresAt: null,
+    paymentMethod: desk ? (i % 2 ? 'desk_cash' : 'desk_card') : 'revolut', paidAt, createdAt: paidAt,
     invoiceNumber: null, creditNoteNumber: null,
   };
 }

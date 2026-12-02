@@ -15,9 +15,11 @@ export interface DemoState {
   staff: (StaffUser & { password: string })[];
   counters: Record<string, number>;
   emailLog: EmailLogEntry[];
+  /** Ljubljana day the demo data was generated for (demo seed only). */
+  seededFor: string | null;
 }
 
-export const STATE_KEY = 'goopti-lju-demo-v3';
+export const STATE_KEY = 'goopti-lju-demo-v4';
 export const SESSION_KEY = 'goopti-lju-demo-session';
 
 export function memoryStorage(): StorageLike {

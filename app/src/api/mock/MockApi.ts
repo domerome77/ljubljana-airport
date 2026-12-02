@@ -33,7 +33,10 @@ export class MockApi implements Api {
     this.now = opts.now ?? (() => new Date().toISOString());
     this.storage = opts.storage;
     const seed = opts.seed ?? 'demo';
-    this.state = load(this.storage) ?? (seed === 'demo' ? demoState(this.now()) : emptyState());
+    const stored = load(this.storage);
+    // Demo data is relative to "today": regenerate it when it was made on an earlier day.
+    const stale = seed === 'demo' && stored !== null && stored.seededFor !== localYmd(this.now());
+    this.state = stored && !stale ? stored : seed === 'demo' ? demoState(this.now()) : emptyState();
     this.persist();
   }
 
