@@ -244,4 +244,8 @@ export class SupabaseApi implements Api {
   async resolvePaymentAlert(id: string): Promise<void> {
     await this.table(this.sb.from('payment_alerts').update({ resolved_at: new Date().toISOString() }).eq('id', id).select('id'));
   }
+
+  async reconcilePayments(): Promise<{ checked: number; confirmed: number }> {
+    return this.invoke<{ checked: number; confirmed: number }>('staff-actions', { action: 'reconcile-payments' });
+  }
 }

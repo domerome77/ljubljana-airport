@@ -215,7 +215,10 @@ begin
 
   q := _quote(d, p_product, p_pax);
   v_buyer := jsonb_strip_nulls(jsonb_build_object('name', trim(p_buyer->>'name'), 'email', email,
-    'phone', nullif(trim(p_buyer->>'phone'), ''), 'company', p_buyer->'company'));
+    'phone', nullif(trim(p_buyer->>'phone'), ''),
+    -- Only the three invoice fields are kept (they are copied into the immutable invoice).
+    'company', case when jsonb_typeof(p_buyer->'company') = 'object' then jsonb_build_object(
+      'name', trim(p_buyer->'company'->>'name'), 'address', trim(p_buyer->'company'->>'address'), 'vatId', trim(p_buyer->'company'->>'vatId')) end));
   loop
     begin
       insert into bookings (ref, token, departure_id, product, passengers, seats_taken, amount, breakdown, buyer, channel, status, hold_expires_at, created_by)
@@ -312,11 +315,15 @@ create or replace function _mark_paid(p_booking uuid, p_method text, p_revolut_o
 language plpgsql security definer set search_path = public as $$
 declare b bookings; d departures; inv invoices; fits boolean; expired boolean; dep_id uuid;
 begin
-  -- Lock order everywhere: departure first, then booking (same as save_departure / holds) — avoids deadlocks.
-  select departure_id into dep_id from bookings where id = p_booking;
-  if not found then perform _err('NOT_FOUND', 'Booking not found'); end if;
-  select * into d from departures where id = dep_id for update;
-  select * into b from bookings where id = p_booking for update;
+  -- Lock the departure before the booking (as save_departure / holds do). The departure is read before the booking is
+  -- locked, so if move_booking moved it in between, lock the new departure and check again.
+  loop
+    select departure_id into dep_id from bookings where id = p_booking;
+    if not found then perform _err('NOT_FOUND', 'Booking not found'); end if;
+    select * into d from departures where id = dep_id for update;
+    select * into b from bookings where id = p_booking for update;
+    exit when b.departure_id = dep_id;
+  end loop;
   select * into inv from invoices where booking_id = b.id and kind = 'invoice';
   -- Idempotent: already paid, or paid and later cancelled (invoice exists) → nothing to do.
   if b.status in ('paid', 'paid_overbooked') or inv.id is not null then
@@ -330,6 +337,16 @@ begin
   inv := _issue(b, 'invoice');
   return jsonb_build_object('booking', _booking_json(b), 'invoice', _invoice_json(inv), 'alreadyPaid', false);
 end $$;
+
+-- Unpaid bookings that have a Revolut order (last 14 days): re-checked at Revolut when a webhook may have been lost (service role only).
+create or replace function unconfirmed_payments() returns table (booking_id uuid, order_id text)
+language sql stable security definer set search_path = public as $$
+  select b.id, b.revolut_order_id from bookings b
+  where b.revolut_order_id is not null and b.status in ('held', 'expired', 'cancelled')
+    and not exists (select 1 from invoices i where i.booking_id = b.id and i.kind = 'invoice')
+    and b.created_at > now() - interval '14 days'
+  order by b.created_at
+$$;
 
 -- Called by the Revolut webhook (service role only).
 create or replace function mark_paid(p_booking uuid, p_method text, p_revolut_order text) returns jsonb
@@ -565,8 +582,21 @@ end $$;
 -- Admins write the settings row directly (RLS); this trigger keeps the values the business functions rely on sane.
 create or replace function _check_settings() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare s jsonb := new.data; n numeric;
+declare s jsonb := new.data; n numeric; k text; r text;
 begin
+  -- Every value the business functions read must be a JSON number (an empty form field arrives as null).
+  foreach k in array array['holdMinutes', 'maxPassengersOnline', 'defaultSalesCloseMinutes', 'vatRate',
+                           'minSeatPrice', 'maxSeatPrice', 'minPrivatePrice', 'maxPrivatePrice'] loop
+    if coalesce(jsonb_typeof(s->k), '') <> 'number' then perform _err('INVALID', format('Setting %s must be a number', k)); end if;
+  end loop;
+  foreach k in array array['holdMinutes', 'maxPassengersOnline', 'defaultSalesCloseMinutes'] loop
+    if (s->>k)::numeric <> trunc((s->>k)::numeric) then perform _err('INVALID', format('Setting %s must be a whole number', k)); end if;
+  end loop;
+  foreach r in array array['LJU-LJ', 'LJU-BLED'] loop
+    if coalesce(jsonb_typeof(s->'defaultSeatPrice'->r), '') <> 'number' or coalesce(jsonb_typeof(s->'defaultPrivatePrice'->r), '') <> 'number' then
+      perform _err('INVALID', 'Every route needs a default seat price and private price');
+    end if;
+  end loop;
   if (s->>'holdMinutes')::numeric not between 5 and 60 then perform _err('INVALID', 'Seat hold must be 5–60 minutes'); end if;
   if (s->>'vatRate')::numeric not between 0 and 0.3 then perform _err('INVALID', 'VAT rate must be between 0 and 0.3 (e.g. 0.095)'); end if;
   if (s->>'maxPassengersOnline')::numeric not between 1 and 60 then perform _err('INVALID', 'Max passengers online must be 1–60'); end if;

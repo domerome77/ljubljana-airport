@@ -157,3 +157,20 @@ test('open payment alerts are shown on the admin board and can be resolved', asy
   expect(api.resolvePaymentAlert).toHaveBeenCalledWith('al1');
   await waitFor(() => expect(screen.queryByText(/Booking paid twice/)).not.toBeInTheDocument());
 });
+
+test('admin can re-check unconfirmed payments from the Bookings page', async () => {
+  const { api } = await makeApi();
+  api.reconcilePayments = vi.fn(async () => ({ checked: 2, confirmed: 1 }));
+  renderAdmin(api, '/admin/bookings');
+  await userEvent.click(await screen.findByRole('button', { name: 'Check unconfirmed payments' }));
+  expect(await screen.findByText('Checked 2 unconfirmed payments · 1 confirmed now')).toBeInTheDocument();
+});
+
+test('settings page refuses an empty VAT rate before saving', async () => {
+  const { api } = await makeApi();
+  renderAdmin(api, '/admin/settings');
+  const vat = await screen.findByLabelText(/VAT rate/);
+  await userEvent.clear(vat);
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText(/VAT/, { selector: '[role="status"]' })).toBeInTheDocument();
+});

@@ -16,13 +16,14 @@ For the operator (GoOpti / Markun) and whoever maintains the app.
 Run in sandbox (`REVOLUT_ENV=sandbox`), then once more in production with a small real payment refunded afterwards.
 
 1. Online booking with a Revolut test card → redirected back, ticket shows plate; ticket email + invoice email (PDF) arrive.
-2. Open the Revolut page twice for one booking (two tabs) → only one order can be paid; the second tab shows the same order.
+2. Click *Pay* twice quickly (or retry after a network error) → the same Revolut order is reused; only one payment is possible.
 3. Desk sale (cash) → printed ticket; invoice email if an email was given.
 4. Admin cancels a paid booking → credit note email; refund it in Revolut Business.
 5. Switch **Online payments** off → landing shows "Online booking is paused"; desk still sells. Switch it back on.
 6. Change the van of a departure with bookings → passengers get an "Updated" ticket.
 7. Two people book the last seat at the same moment → exactly one succeeds.
 8. Revolut dashboard → Webhooks shows deliveries with HTTP 204.
+9. Admin → Bookings → *Check unconfirmed payments* → "Checked 0 …" (nothing pending).
 
 ## Everyday operations
 
@@ -43,7 +44,7 @@ Run in sandbox (`REVOLUT_ENV=sandbox`), then once more in production with a smal
 
 | Symptom | Check | Fix |
 |---|---|---|
-| Passengers pay but get no ticket | Supabase → Edge Functions → `revolut-webhook` logs; Revolut → Webhooks deliveries | 401 = wrong `REVOLUT_WEBHOOK_SECRET` (set the secret of the registered webhook, redeploy). 500 = see log. Revolut retries; once fixed, tickets go out on the next delivery. |
+| Passengers pay but get no ticket | Supabase → Edge Functions → `revolut-webhook` logs; Revolut → Webhooks deliveries | 401 = wrong `REVOLUT_WEBHOOK_SECRET` (set the secret of the registered webhook). 500 = see log. After fixing, click **Admin → Bookings → Check unconfirmed payments**: it asks Revolut about every unpaid booking with an order and confirms the paid ones (Revolut's own retries stop after a while). |
 | "Payment provider is not reachable" at checkout | `create-checkout` logs | Revolut outage or wrong `REVOLUT_SECRET_KEY` / `REVOLUT_ENV`. Pause online payments meanwhile. |
 | Emails not arriving | `email_log` table (status `failed`, error text), Resend dashboard | Domain verification / API key. Re-send from Admin → Bookings → *Resend emails*. |
 | A key may have leaked | — | Revolut Business → API → regenerate the secret key → `sb secrets set REVOLUT_SECRET_KEY=...` (same for the webhook secret / Resend key). No redeploy of the site needed. |

@@ -61,6 +61,10 @@ export function makeDeps(sb: SupabaseClient = serviceClient()): Deps {
         const r = await rpc<{ alreadyPaid: boolean; booking: { status: string } }>(sb, 'mark_paid', { p_booking: id, p_method: method, p_revolut_order: orderId });
         return { alreadyPaid: r.alreadyPaid, status: r.booking.status };
       },
+      async unconfirmedPayments() {
+        const rows = await rpc<{ booking_id: string; order_id: string }[]>(sb, 'unconfirmed_payments', {});
+        return (rows ?? []).map((r) => ({ bookingId: r.booking_id, orderId: r.order_id }));
+      },
       async recordAlert(a) {
         const { error } = await sb.from('payment_alerts').insert({ booking_id: a.bookingId, kind: a.kind, details: a.details });
         if (error) throw new Error(error.message);
@@ -98,7 +102,7 @@ export function makeDeps(sb: SupabaseClient = serviceClient()): Deps {
     env: {
       publicBaseUrl: env('PUBLIC_BASE_URL', 'https://domerome77.github.io/ljubljana-airport/GoOpti-brnik-nov24/'),
       mailFrom: env('MAIL_FROM', 'GoOpti Airport Transfers <tickets@example.com>'),
-      alertEmail: Deno.env.get('ALERT_EMAIL') ?? '',
+      alertEmail: env('ALERT_EMAIL'), // required: payment alerts must reach a person
       // Required: without it every payment would be rejected silently. Missing → the function fails loudly (500 + log).
       webhookSecret: env('REVOLUT_WEBHOOK_SECRET'),
       now: () => Date.now(),

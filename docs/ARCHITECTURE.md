@@ -46,7 +46,9 @@ stateDiagram-v2
 ```
 
 Seat count of a departure = capacity − blocked − (paid + paid_overbooked + active holds). A private booking takes all seats.
-Every write that changes seats locks the **departure row first** (`FOR UPDATE`), then the booking — one lock order everywhere.
+Holds, `save_departure` and `mark_paid` lock the **departure row first** (`FOR UPDATE`), then the booking; `mark_paid` re-locks if the
+booking was moved meanwhile. `move_booking` locks the booking, then the target departure, and `cancel_booking` only the booking —
+these combinations were checked for deadlocks; keep departure → booking order in new code.
 
 ## Payment flow
 
@@ -60,11 +62,17 @@ Every write that changes seats locks the **departure row first** (`FOR UPDATE`),
    - **re-reads the order from Revolut** and requires `state=completed`, `currency=EUR`, `amount = booking amount`;
    - flags a different completed order on an already-paid booking as a **duplicate payment**;
    - calls `mark_paid` (service role only, idempotent) → `paid` or `paid_overbooked`, issues the invoice in the same transaction;
-   - sends the ticket (or the "payment received, no seat yet" email) and the invoice — only emails not yet sent successfully.
+   - sends the ticket (or the "payment received, no seat yet" email) and the invoice — on a retried delivery only the emails not yet
+     sent successfully. A failed email is logged in `email_log` and re-sent from Admin → Bookings (*Resend emails*).
+   - Answers **503** while Revolut reports a non-final state (`processing`, `authorised`), so Revolut delivers again.
 4. The ticket page polls `get_booking_public` with back-off. It never claims "no money was taken" once a payment page was opened.
 
-Anything that needs a person is written to `payment_alerts`, emailed to `ALERT_EMAIL` and shown on the admin board until resolved.
-Refusals return HTTP 200 to Revolut (a retry would not change the outcome); unexpected errors return 5xx so Revolut retries.
+Anything that needs a person is written to `payment_alerts`, emailed to `ALERT_EMAIL` (required) and shown on the admin board until
+resolved. Refusals return HTTP 200 to Revolut (a retry would not change the outcome); unexpected errors — including failing to store
+an alert — return 5xx so Revolut retries.
+
+**Lost webhooks:** Revolut stops retrying after a while. *Admin → Bookings → Check unconfirmed payments* (`reconcile-payments`) asks
+Revolut about every unpaid booking of the last 14 days that has an order and runs the same verification path for completed ones.
 
 ## Security model
 
@@ -87,7 +95,7 @@ Refusals return HTTP 200 to Revolut (a retry would not change the outcome); unex
 | End-to-end | `cd app && npx playwright test` | booking flow in demo mode on mobile + desktop, no horizontal scroll |
 | Database | `cd supabase && npm run check` | all SQL functions on PGlite (real Postgres in WASM): pricing vectors, holds/overbooking, RLS, invoices, hardening cases |
 | Edge Functions | same | handlers with injected fakes: signature, order verification, duplicates, overbooked, emails; Revolut/Resend clients |
-| CI | `.github/workflows/pages.yml` | all of the above + Deno type-check on every push/PR; only a green `main` deploys |
+| CI | `.github/workflows/pages.yml` | all of the above + Deno type-check on every push to `main` and every pull request; only a green `main` deploys the site. Database migrations and Edge Functions are deployed by hand (`sb db push`, `sb functions deploy`) after CI is green. |
 
 Not covered automatically (manual go-live smoke test in [RUNBOOK.md](RUNBOOK.md)): the live Revolut sandbox round trip,
 real email delivery, and a true concurrent last-seat race against the hosted database.

@@ -29,6 +29,17 @@ export function Bookings({ api, now }: { api: Api; now: () => string }) {
     if (!window.confirm(text)) return;
     await act(() => api.cancelBooking(b.id), `Booking ${b.ref} cancelled${paid ? ' — credit note issued' : ''}`);
   }
+  async function reconcile() {
+    setMsg(null);
+    try {
+      const r = await api.reconcilePayments();
+      setMsg({ ok: true, text: `Checked ${r.checked} unconfirmed payments · ${r.confirmed} confirmed now` });
+      if (r.confirmed > 0) await list.reload();
+    } catch (e) {
+      setMsg({ ok: false, text: errMsg(e) });
+    }
+  }
+
   async function exportCsv() {
     const [rows, settings] = await Promise.all([api.listBookings({ ...range }), api.getSettings()]);
     downloadCsv(`goopti-lju-bookings-${from || 'all'}-${to || localYmd(now())}.csv`, bookingsToCsv(rows, settings.vatRate));
@@ -38,7 +49,13 @@ export function Bookings({ api, now }: { api: Api; now: () => string }) {
     <>
       <div className="page-head">
         <h1>Bookings</h1>
-        <button type="button" className="btn btn-dark" onClick={() => void exportCsv()}>Export CSV for settlement</button>
+        <div className="toolbar">
+          <button type="button" className="btn btn-ghost" onClick={() => void reconcile()}
+            title="Asks Revolut about every unpaid booking whose payment page was opened — use if a passenger says they paid but has no ticket">
+            Check unconfirmed payments
+          </button>
+          <button type="button" className="btn btn-dark" onClick={() => void exportCsv()}>Export CSV for settlement</button>
+        </div>
       </div>
       <div className="panel toolbar" style={{ marginBottom: 16 }}>
         <label className="sinput" style={{ flex: '2 1 220px' }}><span>Search</span><input aria-label="Search" placeholder="Ref, name, email, company" value={text} onChange={(e) => setText(e.target.value)} /></label>

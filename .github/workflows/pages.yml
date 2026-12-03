@@ -9,7 +9,8 @@ permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs are cancelled; runs on main finish (never cut a Pages deploy in half).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   app:

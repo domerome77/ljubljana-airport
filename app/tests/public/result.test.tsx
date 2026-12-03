@@ -68,3 +68,17 @@ test('polling keeps going (with back-off) past two minutes and survives a networ
   expect(await screen.findByText('LJ-AB-123')).toBeInTheDocument();
   vi.useRealTimers();
 });
+
+test('a booking cancelled while its payment was in progress is not shown as "no money taken"', async () => {
+  render(<BookingResult api={fakeApi({ getBooking: vi.fn(async () => ({ ...paidView, status: 'cancelled' as const, plate: null, paymentStarted: true })) })} id="bk1" token="tok" demo={false} />);
+  expect(await screen.findByText(/Verifying your payment/)).toBeInTheDocument();
+  expect(screen.queryByText(/No money was taken/)).not.toBeInTheDocument();
+});
+
+test('when the wait runs out the page says to check email or reload instead of spinning forever', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(<BookingResult api={fakeApi({ getBooking: vi.fn(async () => ({ ...paidView, status: 'held' as const, plate: null })) })} id="bk1" token="tok" demo={false} pollMs={1000} maxWaitMs={5000} />);
+  for (let i = 0; i < 6; i++) await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(await screen.findByText(/still waiting for the confirmation/i)).toBeInTheDocument();
+  vi.useRealTimers();
+});

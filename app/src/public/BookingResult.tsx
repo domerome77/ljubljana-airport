@@ -16,14 +16,19 @@ export interface BookingResultProps {
 
 const MAX_POLL_MS = 30_000;
 
-/** Still waiting for Revolut: hold not finished, or hold expired but a payment was started (a late webhook may still confirm it). */
-const awaitingPayment = (b: PublicBookingView) => b.status === 'held' || (b.status === 'expired' && b.paymentStarted === true);
+/**
+ * Still waiting for Revolut: hold not finished, or the booking expired/was cancelled after a payment page was opened
+ * (a late webhook may still confirm it — then it becomes paid or paid_overbooked).
+ */
+const awaitingPayment = (b: PublicBookingView) =>
+  b.status === 'held' || ((b.status === 'expired' || b.status === 'cancelled') && b.paymentStarted === true);
 
 export function BookingResult({ api, id, token, demo, pollMs = 3000, maxWaitMs = 30 * 60_000 }: BookingResultProps) {
   const [b, setB] = useState<PublicBookingView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [started] = useState(() => Date.now());
+  const [timedOut, setTimedOut] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -41,7 +46,8 @@ export function BookingResult({ api, id, token, demo, pollMs = 3000, maxWaitMs =
     if (demo || attempt === 0) return;
     const notFound = err !== null && err.startsWith('Booking not found');
     const keepPolling = (b === null && !notFound) || (b !== null && awaitingPayment(b));
-    if (!keepPolling || Date.now() - started > maxWaitMs) return;
+    if (!keepPolling) return;
+    if (Date.now() - started > maxWaitMs) { setTimedOut(true); return; }
     const t = setTimeout(() => void load(), Math.min(MAX_POLL_MS, pollMs * 1.5 ** Math.max(0, attempt - 1)));
     return () => clearTimeout(t);
   }, [attempt, b, err, demo, load, pollMs, maxWaitMs, started]);
@@ -69,7 +75,15 @@ export function BookingResult({ api, id, token, demo, pollMs = 3000, maxWaitMs =
         <Confirmation booking={b} />
       </>
     );
-  } else if (b.status === 'expired' && b.paymentStarted) {
+  } else if (timedOut && awaitingPayment(b)) {
+    body = (
+      <div className="result-wait" role="status">
+        <h1>We're still waiting for the confirmation</h1>
+        <p>If you completed the payment, your ticket will arrive by email as soon as the bank confirms it — or reload this page later.
+          Booking {b.ref} · questions: {b.supportPhone}.</p>
+      </div>
+    );
+  } else if (b.status !== 'held' && awaitingPayment(b)) {
     body = (
       <div className="result-wait" role="status">
         <span className="spinner" aria-hidden="true" />

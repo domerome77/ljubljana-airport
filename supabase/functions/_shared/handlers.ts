@@ -33,6 +33,8 @@ export interface Deps {
     bookingIdsOfDeparture(departureId: string): Promise<string[]>;
     logEmail(e: EmailLog): Promise<void>;
     recordAlert(a: PaymentAlert): Promise<void>;
+    /** Bookings with a Revolut order but not (yet) paid — candidates for reconciliation when a webhook was lost. */
+    unconfirmedPayments(): Promise<{ bookingId: string; orderId: string }[]>;
     onlinePaymentsEnabled(): Promise<boolean>;
   };
   revolut: {
@@ -122,15 +124,15 @@ export async function sendBookingEmails(deps: Deps, bookingId: string, o: { upda
   }
 }
 
-/** Records a payment problem for staff and emails the operator. Never throws — the payment flow must not fail on alerting. */
+/**
+ * Records a payment problem for staff and emails the operator.
+ * Throws if the alert cannot be stored: the caller then answers 5xx so Revolut retries — a payment problem must never vanish.
+ * (The email is best effort: `deliver` logs its own failures.)
+ */
 async function raiseAlert(deps: Deps, alert: PaymentAlert): Promise<void> {
-  try {
-    await deps.db.recordAlert(alert);
-  } catch (e) {
-    console.error('recordAlert failed', alert, e);
-  }
-  if (deps.env.alertEmail) await deliver(deps, alert.bookingId ?? '', 'alert', deps.env.alertEmail, renderAlertEmail(alert));
   console.warn('payment alert', JSON.stringify(alert));
+  await deps.db.recordAlert(alert);
+  await deliver(deps, alert.bookingId ?? '', 'alert', deps.env.alertEmail, renderAlertEmail(alert));
 }
 
 export async function sendCreditNote(deps: Deps, bookingId: string): Promise<void> {
@@ -148,22 +150,40 @@ export async function handleWebhook(deps: Deps, rawBody: string, headers: Record
   if (evt.event !== 'ORDER_COMPLETED' || !evt.order_id) return { status: 204 };
   const bookingId = (await deps.db.findByRevolutOrder(evt.order_id))
     ?? (evt.merchant_order_ext_ref ? await deps.db.findByRef(evt.merchant_order_ext_ref) : null);
-  if (!bookingId) return { status: 204 }; // not ours (other integrations on the same merchant account)
+  if (!bookingId) {
+    console.warn('webhook: no booking for this order (other integration on the merchant account?)', { orderId: evt.order_id, ref: evt.merchant_order_ext_ref });
+    return { status: 204 };
+  }
+  return (await confirmOrder(deps, bookingId, evt.order_id)).result;
+}
 
-  // Never trust the event alone: re-read the order and compare it with what this booking costs.
-  const [order, info] = await Promise.all([deps.revolut.getOrder(evt.order_id), deps.db.paymentInfo(bookingId)]);
-  // 200 (not an error) for refusals below: retrying would not change the outcome, a human has to look.
-  if (order.state.toUpperCase() !== 'COMPLETED') return { status: 200, body: { ignored: 'order not completed' } };
+/** Revolut order states after which nothing will change any more. */
+const FINAL_STATES = ['COMPLETED', 'CANCELLED', 'FAILED'];
+
+/**
+ * The one path that marks a booking paid (webhook and reconciliation): re-read the order from Revolut, compare it with the
+ * booking, then mark paid and send what is missing. Refusals that need a person raise an alert and answer 200 (no retry);
+ * a not-yet-final order answers 503 so Revolut retries later.
+ */
+async function confirmOrder(deps: Deps, bookingId: string, orderId: string): Promise<{ result: Result; confirmed: boolean }> {
+  const done = (result: Result, confirmed = false) => ({ result, confirmed });
+  const [order, info] = await Promise.all([deps.revolut.getOrder(orderId), deps.db.paymentInfo(bookingId)]);
+  const state = order.state.toUpperCase();
+  if (state !== 'COMPLETED') {
+    return FINAL_STATES.includes(state)
+      ? done({ status: 200, body: { ignored: `order ${order.state}` } })
+      : done({ status: 503, body: { retry: `order ${order.state}` } });
+  }
   const expectedMinor = Math.round(info.amount * 100);
   if (order.currency !== 'EUR' || order.amountMinor !== expectedMinor) {
     await raiseAlert(deps, { bookingId, kind: 'amount_mismatch',
       details: { orderId: order.id, paidMinor: order.amountMinor, currency: order.currency, expectedMinor } });
-    return { status: 200, body: { ignored: 'amount mismatch' } };
+    return done({ status: 200, body: { ignored: 'amount mismatch' } });
   }
   const alreadyPaid = info.status === 'paid' || info.status === 'paid_overbooked';
   if (alreadyPaid && info.revolutOrderId && info.revolutOrderId !== order.id) {
     await raiseAlert(deps, { bookingId, kind: 'duplicate_payment', details: { orderId: order.id, paidOrderId: info.revolutOrderId, amountMinor: order.amountMinor } });
-    return { status: 200, body: { ignored: 'duplicate payment' } };
+    return done({ status: 200, body: { ignored: 'duplicate payment' } });
   }
 
   const r = await deps.db.markPaid(bookingId, 'revolut', order.id);
@@ -171,13 +191,28 @@ export async function handleWebhook(deps: Deps, rawBody: string, headers: Record
     await raiseAlert(deps, { bookingId, kind: 'overbooked', details: { orderId: order.id, amountMinor: order.amountMinor } });
   }
   await sendBookingEmails(deps, bookingId, { onlyMissing: true });
-  return { status: 204 };
+  return done({ status: 204 }, !r.alreadyPaid);
+}
+
+/** Safety net for lost webhooks: re-checks every unpaid booking that has a Revolut order. Admin action (also safe to run on a schedule). */
+export async function reconcilePayments(deps: Deps): Promise<{ checked: number; confirmed: number }> {
+  const list = await deps.db.unconfirmedPayments();
+  let confirmed = 0;
+  for (const { bookingId, orderId } of list) {
+    try {
+      if ((await confirmOrder(deps, bookingId, orderId)).confirmed) confirmed++;
+    } catch (e) {
+      console.error('reconcile failed for booking', bookingId, e);
+    }
+  }
+  return { checked: list.length, confirmed };
 }
 
 export type StaffActionBody =
   | { action: 'send-booking-emails' | 'send-credit-note' | 'send-update'; bookingId: string }
   | { action: 'notify-vehicle-change'; departureId: string }
-  | { action: 'invite'; email: string; role: 'admin' | 'desk'; displayName: string };
+  | { action: 'invite'; email: string; role: 'admin' | 'desk'; displayName: string }
+  | { action: 'reconcile-payments' };
 
 export async function handleStaffAction(deps: Deps, role: 'admin' | 'desk' | null, body: StaffActionBody): Promise<Result> {
   try {
@@ -190,7 +225,7 @@ export async function handleStaffAction(deps: Deps, role: 'admin' | 'desk' | nul
 
 async function runStaffAction(deps: Deps, role: 'admin' | 'desk' | null, body: StaffActionBody): Promise<Result> {
   if (!role) return err(403, 'FORBIDDEN', 'Not allowed');
-  const adminOnly = ['invite', 'send-credit-note', 'send-update', 'notify-vehicle-change'];
+  const adminOnly = ['invite', 'send-credit-note', 'send-update', 'notify-vehicle-change', 'reconcile-payments'];
   if (adminOnly.includes(body.action) && role !== 'admin') return err(403, 'FORBIDDEN', 'Not allowed');
   switch (body.action) {
     case 'send-booking-emails': await sendBookingEmails(deps, body.bookingId); break;
@@ -199,6 +234,8 @@ async function runStaffAction(deps: Deps, role: 'admin' | 'desk' | null, body: S
     case 'notify-vehicle-change':
       for (const id of await deps.db.bookingIdsOfDeparture(body.departureId)) await sendBookingEmails(deps, id, { updated: true, ticketOnly: true });
       break;
+    case 'reconcile-payments':
+      return { status: 200, body: await reconcilePayments(deps) };
     case 'invite':
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) || !['admin', 'desk'].includes(body.role)) return err(400, 'INVALID', 'Email or role is invalid');
       await deps.inviteUser(body.email, body.role, body.displayName);

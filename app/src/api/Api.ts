@@ -77,6 +77,8 @@ export interface StaffApi {
   /** Unresolved payment alerts, newest first (admin only). */
   listPaymentAlerts(): Promise<PaymentAlert[]>;
   resolvePaymentAlert(id: string): Promise<void>;
+  /** Re-checks at Revolut every unpaid booking that has an order (safety net for lost webhooks; admin only). */
+  reconcilePayments(): Promise<{ checked: number; confirmed: number }>;
 }
 
 export type Api = PublicApi & StaffApi & { isDemo: boolean; setPassword?: (pw: string) => Promise<void> };

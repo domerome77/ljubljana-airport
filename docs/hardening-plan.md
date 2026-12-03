@@ -22,7 +22,8 @@ so they are edited in place to keep one clean baseline; after the first deploy e
 | O3 | Credit note says "will be refunded" but nothing refunds | Kept: refunds are made by hand in Revolut Business; the cancel dialog tells the admin to do it and the RUNBOOK covers it. Automatic refunds deferred (see below) |
 
 ## Data validity and invoices
-- Placeholder issuer data (`SI00000000`) → `_issue` refuses to create invoices until the real company data is saved.
+- Placeholder issuer data (`SI00000000`) → `_create_hold` refuses every sale (web and desk) until the real company data is saved
+  (not in `_issue`: that would make an already-paid webhook fail).
 - Buyer input bounded (name/email/phone ≤ 120, company = {name, address, vatId} strings ≤ 200) in SQL and the demo API.
 - `save_departure`: tiers must be an array of {seatCount ≥ 1 int, pricePerSeat number in limits}.
 - `repeat_departure`: weekdays required (non-empty, 1–7); same route+time is not duplicated.
@@ -33,7 +34,8 @@ so they are edited in place to keep one clean baseline; after the first deploy e
 - Indexes on `bookings.revolut_order_id`, `email_log.booking_id`.
 
 ## Operations and security
-- Webhook re-sends the invoice email if only the invoice failed earlier (per-kind sent check).
+- On a retried webhook delivery only emails not yet sent successfully go out (per-kind check). A failed email after a successful
+  delivery is not retried automatically — it is in `email_log` and re-sent from Admin → Bookings.
 - CORS restricted to the site origin (`PUBLIC_BASE_URL`); staff-actions returns generic errors, details only in logs.
 - Supabase public sign-ups disabled (`config.toml`); staff are invited only.
 - Demo API parity: 60-passenger cap, buyer bounds, move checks.
@@ -48,3 +50,12 @@ so they are edited in place to keep one clean baseline; after the first deploy e
 - Webhook refusals (amount mismatch, duplicate, not completed) answer HTTP 200 so Revolut does not retry; errors answer 5xx.
 - Missing webhook secret fails every Edge Function at start-up, including checkout — no sale can start that could not be confirmed.
 - Payment alerts in the demo API are always empty (they only come from the live webhook).
+
+## Final review fixes (independent reviewer, 2026-12-03)
+- Settings trigger requires JSON numbers (whole numbers where cast to int) and route prices — an empty VAT field would otherwise break every invoice.
+- Storing an alert that fails → 5xx (retry); non-final order state → 503 (retry); `ALERT_EMAIL` required; unknown bookings logged.
+- `reconcile-payments` admin action + `unconfirmed_payments()` recover payments whose webhooks were lost.
+- `mark_paid` re-locks if the booking moved between reading and locking; buyer company reduced to name/address/vatId.
+- Ticket page: cancelled-while-paying shows "verifying"; after the wait limit it says so instead of spinning.
+- Demo API: settings validation, weekday + duplicate check on repeat, 2-minute checkout rule.
+- CI: runs on `main` are not cancelled mid-deploy; docs corrected (lock order, CI scope, email retries).

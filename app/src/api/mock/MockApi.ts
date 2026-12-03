@@ -10,6 +10,7 @@ import { addDaysYmd, localHm, localYmd, toUtcFromLocal } from '../../domain/time
 import type {
   Booking, BookingStatus, Buyer, Departure, Product, PublicDeparture, Quote, Route, RouteCode, Settings, StaffRole, Vehicle,
 } from '../../domain/types';
+import { settingsError } from '../../domain/settings';
 import { bookingRef, bookingToken, uuid } from '../ids';
 import { demoState, emptyState } from './seed';
 import { load, save, SESSION_KEY, type DemoState, type StorageLike } from './store';
@@ -219,7 +220,8 @@ export class MockApi implements Api {
   async startCheckout(bookingId: string, token: string): Promise<{ checkoutUrl: string }> {
     const b = this.findBooking(bookingId, token);
     if (!this.paymentsOn()) throw new ApiError('PAYMENTS_OFF', PAYMENTS_OFF_MSG);
-    if (!this.isActive(b) || b.status !== 'held') throw new ApiError('SALES_CLOSED', 'Your reservation expired');
+    const left = b.holdExpiresAt ? Date.parse(b.holdExpiresAt) - Date.parse(this.now()) : 0;
+    if (!this.isActive(b) || b.status !== 'held' || left < 2 * 60_000) throw new ApiError('SALES_CLOSED', 'Your reservation expired — please choose your departure again');
     this.state.paymentsStarted = [...new Set([...(this.state.paymentsStarted ?? []), b.id])];
     this.persist();
     return { checkoutUrl: `#/booking/${b.id}?t=${b.token}&demo=pay` };
@@ -369,13 +371,15 @@ export class MockApi implements Api {
   async repeatDeparture(templateId: string, fromYmd: string, toYmd: string, weekdays: number[]): Promise<number> {
     this.requireRole('admin');
     const t = this.dep(templateId);
+    if (weekdays.length === 0 || weekdays.some((w) => w < 1 || w > 7)) throw new ApiError('INVALID', 'Choose at least one weekday');
     const hm = localHm(t.departsAt);
     let n = 0;
     for (let day = fromYmd; day <= toYmd; day = addDaysYmd(day, 1)) {
       const wd = ((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
       if (!weekdays.includes(wd)) continue;
       const departsAt = toUtcFromLocal(day, hm);
-      if (departsAt === t.departsAt) continue;
+      // Skip the template and anything already scheduled at that time on this route (re-running is safe).
+      if (this.state.departures.some((x) => x.routeId === t.routeId && x.status === 'scheduled' && x.departsAt === departsAt)) continue;
       this.state.departures.push({ ...t, id: uuid(), departsAt, blockedSeats: 0, blockedNote: undefined, status: 'scheduled', tiers: t.tiers.map((x) => ({ ...x })) });
       n++;
     }
@@ -401,6 +405,8 @@ export class MockApi implements Api {
 
   async saveSettings(s: Settings): Promise<void> {
     this.requireRole('admin');
+    const problem = settingsError(s);
+    if (problem) throw new ApiError('INVALID', problem);
     this.state.settings = structuredClone(s);
     this.persist();
   }
@@ -504,5 +510,11 @@ export class MockApi implements Api {
 
   async resolvePaymentAlert(): Promise<void> {
     this.requireRole('admin');
+  }
+
+  /** Lost-webhook safety net only exists live; the demo has no real payments to re-check. */
+  async reconcilePayments(): Promise<{ checked: number; confirmed: number }> {
+    this.requireRole('admin');
+    return { checked: 0, confirmed: 0 };
   }
 }

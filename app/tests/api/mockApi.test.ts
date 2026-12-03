@@ -224,3 +224,24 @@ test('the public view reports that a payment was started', async () => {
   await api.startCheckout(h.bookingId, h.token);
   expect((await api.getBooking(h.bookingId, h.token)).paymentStarted).toBe(true);
 });
+
+test('parity with SQL: invalid settings are refused', async () => {
+  const { api } = await setup();
+  await api.signIn('admin@demo', 'demo');
+  expect(await codeOf(api.saveSettings({ ...(await api.getSettings()), holdMinutes: Number.NaN }))).toBe('INVALID');
+});
+
+test('parity with SQL: repeat needs weekdays and skips times already scheduled', async () => {
+  const { api, d } = await setup();
+  await api.signIn('admin@demo', 'demo');
+  expect(await codeOf(api.repeatDeparture(d.id, '2026-11-27', '2026-12-03', []))).toBe('INVALID');
+  expect(await api.repeatDeparture(d.id, '2026-11-27', '2026-12-03', [1, 2, 3, 4, 5, 6, 7])).toBe(7);
+  expect(await api.repeatDeparture(d.id, '2026-11-27', '2026-12-03', [1, 2, 3, 4, 5, 6, 7])).toBe(0);
+});
+
+test('parity with SQL: checkout refused with less than 2 minutes of hold left', async () => {
+  const { api, d, setNow } = await setup();
+  const h = await api.hold({ departureId: d.id, product: 'shared', passengers: 1, buyer, channel: 'web' });
+  setNow(at(14));
+  expect(await codeOf(api.startCheckout(h.bookingId, h.token))).toBe('SALES_CLOSED');
+});

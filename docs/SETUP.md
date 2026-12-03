@@ -43,7 +43,7 @@ sb login                     # opens the browser, one time per machine
    ```
    - `REVOLUT_ENV` must be exactly `sandbox` or `production`; `REVOLUT_WEBHOOK_SECRET` is required — the functions refuse to run without it
      (better than silently rejecting every payment).
-   - `ALERT_EMAIL` receives payment alerts (amount mismatch, double payment, paid-but-no-seat). Also visible in Admin → Today.
+   - `ALERT_EMAIL` (required) receives payment alerts (amount mismatch, double payment, paid-but-no-seat). Also visible in Admin → Today.
    - `PUBLIC_BASE_URL` also sets the only origin allowed to call the functions from a browser (CORS).
 3. **Functions**
    ```bash

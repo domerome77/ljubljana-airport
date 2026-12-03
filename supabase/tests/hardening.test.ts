@@ -120,3 +120,35 @@ test('admins can resolve payment alerts; desk cannot', async () => {
   expect(await t.as('authenticated', 'update payment_alerts set resolved_at = now() where id = $1 returning id', [rows[0].id], ADMIN)).toHaveLength(1);
   expect(await t.code('authenticated', `update payment_alerts set kind = 'overbooked' where id = $1`, [rows[0].id], ADMIN)).toMatch(/permission denied/);
 });
+
+test('settings: empty or fractional values are refused (they would break invoices and holds)', async () => {
+  const t = await freshDb();
+  const set = (path: string, value: string) => t.code('authenticated', `update settings set data = jsonb_set(data, '{${path}}', '${value}') where id = 1`, [], ADMIN);
+  expect(await set('vatRate', 'null')).toBe('INVALID');
+  expect(await set('holdMinutes', 'null')).toBe('INVALID');
+  expect(await set('holdMinutes', '7.5')).toBe('INVALID');
+  expect(await set('maxPassengersOnline', '"8"')).toBe('INVALID');
+  expect(await set('defaultSalesCloseMinutes', '2.5')).toBe('INVALID');
+  expect(await set('defaultSeatPrice', '{"LJU-LJ": null, "LJU-BLED": 25}')).toBe('INVALID');
+});
+
+test('only name/address/vatId of the buyer company are stored', async () => {
+  const t = await freshDb();
+  const dep = await t.departure({ vehicleId: await t.vehicle() });
+  const h = await t.one<{ r: { booking_id: string } }>('anon', `select hold_seats($1,'shared',1,$2::jsonb,'web') as r`,
+    [dep, JSON.stringify({ name: 'Ana', email: 'a@example.com', company: { name: 'ACME', address: 'Main 1', vatId: 'SI1', junk: 'x'.repeat(5000) } })]);
+  const { rows } = await t.db.query<{ c: unknown }>(`select buyer->'company' as c from bookings where id = $1`, [h.r.booking_id]);
+  expect(rows[0].c).toEqual({ name: 'ACME', address: 'Main 1', vatId: 'SI1' });
+});
+
+test('unconfirmed_payments lists bookings with a Revolut order but no payment (service role only)', async () => {
+  const t = await freshDb();
+  const dep = await t.departure({ vehicleId: await t.vehicle() });
+  const a = await t.hold(dep, 1, { email: 'a@example.com' });
+  const b = await t.hold(dep, 1, { email: 'b@example.com' });
+  await t.db.query(`select claim_revolut_order($1, 'ord_A', 'u')`, [a.booking_id]);
+  await t.db.query(`update bookings set status = 'expired' where id = $1`, [a.booking_id]);
+  void b;
+  expect(await t.as('service_role', 'select * from unconfirmed_payments()')).toEqual([{ booking_id: a.booking_id, order_id: 'ord_A' }]);
+  expect(await t.code('authenticated', 'select * from unconfirmed_payments()', [], ADMIN)).toMatch(/permission denied/);
+});

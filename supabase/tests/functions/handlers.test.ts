@@ -27,6 +27,7 @@ function deps(over: Partial<Deps['db']> = {}, revolut: Partial<Deps['revolut']> 
       bookingIdsOfDeparture: vi.fn(async () => ['b1']),
       logEmail: vi.fn(async () => {}),
       recordAlert: vi.fn(async () => {}),
+      unconfirmedPayments: vi.fn(async () => []),
       onlinePaymentsEnabled: vi.fn(async () => true),
       ...over,
     },
@@ -169,7 +170,7 @@ test('webhook refuses a wrong currency or an order that is not completed', async
   await handleWebhook(gbp, completed, signed(completed));
   expect(gbp.db.markPaid).not.toHaveBeenCalled();
   const pending = deps({}, { getOrder: vi.fn(async (id: string) => ({ id, state: 'pending', amountMinor: 1200, currency: 'EUR' })) });
-  expect((await handleWebhook(pending, completed, signed(completed))).status).toBe(200);
+  expect((await handleWebhook(pending, completed, signed(completed))).status).toBe(503); // not final yet → Revolut retries
   expect(pending.db.markPaid).not.toHaveBeenCalled();
 });
 
@@ -218,4 +219,37 @@ test('staff action errors are generic; details stay in the server log', async ()
   expect(r).toEqual({ status: 500, body: { code: 'INVALID', message: 'The action failed — please try again' } });
   expect(spy).toHaveBeenCalled();
   spy.mockRestore();
+});
+
+// ---------------------------------------------------------------- final-review fixes
+
+test('if the alert cannot be recorded, the webhook fails (5xx) so Revolut retries instead of the payment being forgotten', async () => {
+  const d = deps({ recordAlert: vi.fn(async () => { throw new Error('db down'); }) },
+    { getOrder: vi.fn(async (id: string) => ({ id, state: 'COMPLETED', amountMinor: 100, currency: 'EUR' })) });
+  await expect(handleWebhook(d, completed, signed(completed))).rejects.toThrow('db down');
+});
+
+test('an order that Revolut does not yet report as completed is retried later (503), not dropped', async () => {
+  const d = deps({}, { getOrder: vi.fn(async (id: string) => ({ id, state: 'processing', amountMinor: 1200, currency: 'EUR' })) });
+  expect((await handleWebhook(d, completed, signed(completed))).status).toBe(503);
+  expect(d.db.markPaid).not.toHaveBeenCalled();
+});
+
+test('a completed order for an unknown booking is logged', async () => {
+  const d = deps({ findByRevolutOrder: vi.fn(async () => null), findByRef: vi.fn(async () => null) });
+  const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect((await handleWebhook(d, completed, signed(completed))).status).toBe(204);
+  expect(spy).toHaveBeenCalledWith(expect.stringContaining('no booking'), expect.anything());
+  spy.mockRestore();
+});
+
+test('reconcile: completed orders whose webhook never arrived are verified and marked paid; others are left alone', async () => {
+  const getOrder = vi.fn(async (id: string) => ({ id, state: id === 'ord_paid' ? 'completed' : 'pending', amountMinor: 1200, currency: 'EUR' }));
+  const d = deps({ unconfirmedPayments: vi.fn(async () => [{ bookingId: 'b1', orderId: 'ord_paid' }, { bookingId: 'b2', orderId: 'ord_open' }]),
+    paymentInfo: vi.fn(async () => ({ amount: 12, status: 'expired', revolutOrderId: 'ord_paid' })) }, { getOrder });
+  const r = await handleStaffAction(d, 'admin', { action: 'reconcile-payments' });
+  expect(r).toEqual({ status: 200, body: { checked: 2, confirmed: 1 } });
+  expect(d.db.markPaid).toHaveBeenCalledTimes(1);
+  expect(d.db.markPaid).toHaveBeenCalledWith('b1', 'revolut', 'ord_paid');
+  expect((await handleStaffAction(d, 'desk', { action: 'reconcile-payments' })).status).toBe(403);
 });

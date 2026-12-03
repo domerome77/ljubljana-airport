@@ -31,7 +31,8 @@ cd app && npm ci && npm run dev          # demo mode at http://localhost:5173/lj
 | `npx playwright test` | `app/` | end-to-end booking flow (mobile + desktop) |
 | `npm run check` | `supabase/` | TypeScript + SQL tests on PGlite + Edge Function handler tests with coverage floors |
 
-CI runs all of it (plus a Deno type-check of the functions) on every push and pull request; only a green `main` is deployed.
+CI runs all of it (plus a Deno type-check of the functions) on every push to `main` and every pull request; only a green `main` deploys the site.
+Database and Edge Function changes are deployed by hand after CI is green (see SETUP).
 
 ## Conventions
 

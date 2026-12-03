@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Api } from '../../api/Api';
 import type { PriceTier, RouteCode, Settings } from '../../domain/types';
+import { settingsError } from '../../domain/settings';
 import { errMsg, useLoad } from '../useLoad';
 
 const ROUTES: [RouteCode, string][] = [['LJU-LJ', 'LJU → Ljubljana'], ['LJU-BLED', 'LJU → Bled']];
@@ -29,6 +30,8 @@ export function SettingsPage({ api }: { api: Api }) {
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    const problem = settingsError(s!);
+    if (problem) { setMsg({ ok: false, text: problem }); return; }
     try { await api.saveSettings(s!); setMsg({ ok: true, text: 'Settings saved' }); } catch (err) { setMsg({ ok: false, text: errMsg(err) }); }
   }
 
