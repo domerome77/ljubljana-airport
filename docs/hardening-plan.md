@@ -19,7 +19,7 @@ so they are edited in place to keep one clean baseline; after the first deploy e
 |---|---------|-----|
 | O1 | `paid_overbooked` gets a normal "you're booked" ticket | Ticket page + email say "payment received, we'll rebook or refund you — we'll contact you"; operator alerted |
 | O2 | Late webhook → page says "no money was taken" | Public view exposes `paymentStarted`; page shows "verifying your payment" instead, polling continues with back-off (no 2-minute stop) |
-| O3 | Credit note says "will be refunded" but nothing refunds | Wording: refund is made to the original payment method by the operator; admin booking list shows "Refund due in Revolut" for cancelled online-paid bookings (manual refund in Revolut Business — see RUNBOOK) |
+| O3 | Credit note says "will be refunded" but nothing refunds | Kept: refunds are made by hand in Revolut Business; the cancel dialog tells the admin to do it and the RUNBOOK covers it. Automatic refunds deferred (see below) |
 
 ## Data validity and invoices
 - Placeholder issuer data (`SI00000000`) → `_issue` refuses to create invoices until the real company data is saved.
@@ -28,6 +28,7 @@ so they are edited in place to keep one clean baseline; after the first deploy e
 - `repeat_departure`: weekdays required (non-empty, 1–7); same route+time is not duplicated.
 - Settings validated by a trigger (hold minutes 5–60, VAT 0–0.3, prices in limits, discounts 0–50 %).
 - `move_booking`: target must be scheduled, in the future, same route; own seats are not counted against it.
+- Demo mode keeps the placeholder company data (the no-sales rule applies only to the live database).
 - Lock order unified (departure before booking) in `_mark_paid` to avoid deadlocks with `save_departure`.
 - Indexes on `bookings.revolut_order_id`, `email_log.booking_id`.
 
@@ -41,3 +42,9 @@ so they are edited in place to keep one clean baseline; after the first deploy e
 - **FURS fiscal verification** of desk cash/card invoices (and possibly online card) — client deferred; must be decided with the accountant before desk sales go live.
 - **Bulk seat-hogging** with throwaway emails: needs a bot check (Cloudflare Turnstile) in front of `hold_seats` — needs a site key from the client.
 - **Automatic refunds** via Revolut API — manual for now by decision above.
+
+## Decisions made during implementation
+- Migrations 0001–0004 edited in place (never deployed); from the first `db push` on, only new migrations.
+- Webhook refusals (amount mismatch, duplicate, not completed) answer HTTP 200 so Revolut does not retry; errors answer 5xx.
+- Missing webhook secret fails every Edge Function at start-up, including checkout — no sale can start that could not be confirmed.
+- Payment alerts in the demo API are always empty (they only come from the live webhook).
