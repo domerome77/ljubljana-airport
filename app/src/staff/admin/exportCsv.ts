@@ -1,3 +1,4 @@
+// Settlement CSV export for Markun (gross / VAT / net per booking).
 import type { BookingRow } from '../../api/Api';
 import { fromCents, toCents } from '../../domain/money';
 import { formatLocal } from '../../domain/time';

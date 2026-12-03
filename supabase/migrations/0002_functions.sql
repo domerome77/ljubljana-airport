@@ -11,6 +11,32 @@ end $$;
 create or replace function _settings() returns jsonb
 language sql stable security definer set search_path = public as $$ select data from settings where id = 1 $$;
 
+-- True while the issuer company data is still the shipped placeholder: no sale may happen then,
+-- because invoices copy the company data and cannot be changed after they are issued.
+create or replace function _company_placeholder() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(_settings()->'company'->>'vatId', '') in ('', 'SI00000000')
+      or coalesce(_settings()->'company'->>'address', '') in ('', 'Address to be provided')
+$$;
+
+-- Buyer JSON from the public form: bounded strings, optional company {name, address, vatId}.
+create or replace function _validate_buyer(p jsonb) returns void
+language plpgsql immutable as $$
+declare c jsonb := p->'company';
+begin
+  if jsonb_typeof(p) <> 'object' then perform _err('INVALID', 'Invalid buyer'); end if;
+  if length(coalesce(p->>'name', '')) > 120 or length(coalesce(p->>'email', '')) > 120 or length(coalesce(p->>'phone', '')) > 40 then
+    perform _err('INVALID', 'Name and email can be at most 120 characters, phone at most 40');
+  end if;
+  if c is not null and jsonb_typeof(c) <> 'null' then
+    if jsonb_typeof(c) <> 'object'
+       or coalesce(trim(c->>'name'), '') = '' or coalesce(trim(c->>'address'), '') = '' or coalesce(trim(c->>'vatId'), '') = ''
+       or length(c->>'name') > 200 or length(c->>'address') > 200 or length(c->>'vatId') > 40 then
+      perform _err('INVALID', 'Company name, address and VAT ID are required');
+    end if;
+  end if;
+end $$;
+
 create or replace function _staff_role() returns text
 language sql stable security definer set search_path = public as $$
   select role from staff where user_id = auth.uid() and active
@@ -156,6 +182,10 @@ declare
 begin
   if p_channel not in ('web', 'desk') then perform _err('INVALID', 'Unknown channel'); end if;
   if p_channel = 'desk' then perform _require(array['desk', 'admin']); end if;
+  if _company_placeholder() then
+    perform _err('PAYMENTS_OFF', 'Sales are not open yet — the operator''s company details are missing');
+  end if;
+  perform _validate_buyer(p_buyer);
   if p_channel = 'web' and not _payments_on() then
     perform _err('PAYMENTS_OFF', 'Online booking is paused right now — please buy your ticket at the GoOpti desk in arrivals');
   end if;
@@ -216,12 +246,27 @@ begin
   if b.status = 'held' and b.hold_expires_at <= now() then
     update bookings set status = 'expired' where id = b.id returning * into b;
   end if;
+  -- paymentStarted: a Revolut order exists, so an 'expired' booking may still be paid by a late webhook.
   select * into d from departures where id = b.departure_id;
   select * into r from routes where id = d.route_id;
   if b.status in ('paid', 'paid_overbooked') then select v.plate into plate from vehicles v where v.id = d.vehicle_id; end if;
   return jsonb_build_object('ref', b.ref, 'status', b.status, 'routeCode', r.code, 'routeName', r.name, 'destinationLabel', r.destination_label,
     'departsAt', d.departs_at, 'product', b.product, 'passengers', b.passengers, 'amount', b.amount, 'lines', b.breakdown, 'plate', plate,
-    'meetingPoint', s->'meetingPoint', 'supportPhone', s->>'supportPhone', 'buyerName', b.buyer->>'name', 'holdExpiresAt', b.hold_expires_at);
+    'meetingPoint', s->'meetingPoint', 'supportPhone', s->>'supportPhone', 'buyerName', b.buyer->>'name', 'holdExpiresAt', b.hold_expires_at,
+    'paymentStarted', b.revolut_order_id is not null);
+end $$;
+
+-- Stores the Revolut order for a booking only if it has none yet (first writer wins) and returns the stored one.
+-- Prevents two payable orders for one booking when checkout is started twice in parallel (service role only).
+create or replace function claim_revolut_order(p_booking uuid, p_order text, p_url text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare b bookings;
+begin
+  update bookings set revolut_order_id = p_order, revolut_checkout_url = p_url
+    where id = p_booking and revolut_order_id is null returning * into b;
+  if not found then select * into b from bookings where id = p_booking; end if;
+  if not found then perform _err('NOT_FOUND', 'Booking not found'); end if;
+  return jsonb_build_object('orderId', b.revolut_order_id, 'checkoutUrl', b.revolut_checkout_url);
 end $$;
 
 -- ---------------------------------------------------------------- payments & invoices
@@ -265,15 +310,18 @@ $$;
 
 create or replace function _mark_paid(p_booking uuid, p_method text, p_revolut_order text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare b bookings; d departures; inv invoices; fits boolean; expired boolean;
+declare b bookings; d departures; inv invoices; fits boolean; expired boolean; dep_id uuid;
 begin
-  select * into b from bookings where id = p_booking for update;
+  -- Lock order everywhere: departure first, then booking (same as save_departure / holds) — avoids deadlocks.
+  select departure_id into dep_id from bookings where id = p_booking;
   if not found then perform _err('NOT_FOUND', 'Booking not found'); end if;
-  if b.status in ('paid', 'paid_overbooked') then
-    select * into inv from invoices where booking_id = b.id and kind = 'invoice';
+  select * into d from departures where id = dep_id for update;
+  select * into b from bookings where id = p_booking for update;
+  select * into inv from invoices where booking_id = b.id and kind = 'invoice';
+  -- Idempotent: already paid, or paid and later cancelled (invoice exists) → nothing to do.
+  if b.status in ('paid', 'paid_overbooked') or inv.id is not null then
     return jsonb_build_object('booking', _booking_json(b), 'invoice', _invoice_json(inv), 'alreadyPaid', true);
   end if;
-  select * into d from departures where id = b.departure_id for update;
   expired := b.status <> 'held' or b.hold_expires_at <= now();
   fits := b.status <> 'cancelled' and d.status = 'scheduled' and _left(d, b.id) >= b.seats_taken;
   update bookings set status = case when not fits and (expired or d.status <> 'scheduled') then 'paid_overbooked' else 'paid' end,
@@ -331,8 +379,12 @@ create or replace function _validate_prices(p jsonb) returns void
 language plpgsql stable security definer set search_path = public as $$
 declare s jsonb := _settings(); t jsonb; pp numeric := nullif(p->>'privatePrice', '')::numeric;
 begin
+  if jsonb_typeof(coalesce(p->'tiers', '[]')) <> 'array' then perform _err('INVALID', 'Price tiers must be a list'); end if;
   for t in select value from jsonb_array_elements(coalesce(p->'tiers', '[]')) loop
-    if coalesce((t->>'seatCount')::int, 0) < 1 then perform _err('INVALID', 'Each price tier needs at least 1 seat'); end if;
+    if coalesce(jsonb_typeof(t->'seatCount'), '') <> 'number' or (t->>'seatCount')::numeric < 1 or (t->>'seatCount')::numeric <> trunc((t->>'seatCount')::numeric) then
+      perform _err('INVALID', 'Each price tier needs a whole number of seats (at least 1)');
+    end if;
+    if coalesce(jsonb_typeof(t->'pricePerSeat'), '') <> 'number' then perform _err('INVALID', 'Each price tier needs a price'); end if;
     if (t->>'pricePerSeat')::numeric < (s->>'minSeatPrice')::numeric or (t->>'pricePerSeat')::numeric > (s->>'maxSeatPrice')::numeric then
       perform _err('INVALID', format('Price must be between %s € and %s €', s->>'minSeatPrice', s->>'maxSeatPrice'));
     end if;
@@ -396,11 +448,15 @@ begin
   select * into t from departures where id = p_template;
   if not found then perform _err('NOT_FOUND', 'Departure not found'); end if;
   if p_to < p_from or p_to - p_from > 366 then perform _err('INVALID', 'Choose a valid date range (max one year)'); end if;
+  if p_weekdays is null or cardinality(p_weekdays) = 0 or exists (select 1 from unnest(p_weekdays) w where w not between 1 and 7) then
+    perform _err('INVALID', 'Choose at least one weekday');
+  end if;
   local_time := (t.departs_at at time zone 'Europe/Ljubljana')::time;
   for day in select generate_series(p_from, p_to, interval '1 day')::date loop
     if not (extract(isodow from day)::int = any(p_weekdays)) then continue; end if;
     at := (day + local_time) at time zone 'Europe/Ljubljana';
-    if at = t.departs_at then continue; end if;
+    -- Skip the template itself and anything already scheduled at the same time on this route (re-running is safe).
+    if exists (select 1 from departures x where x.route_id = t.route_id and x.departs_at = at and x.status = 'scheduled') then continue; end if;
     insert into departures (route_id, vehicle_id, departs_at, capacity, sell_shared, sell_private, private_price, sales_close_minutes, blocked_seats, tiers, notes)
     values (t.route_id, t.vehicle_id, at, t.capacity, t.sell_shared, t.sell_private, t.private_price, t.sales_close_minutes, 0, t.tiers, t.notes);
     n := n + 1;
@@ -446,7 +502,10 @@ begin
   select * into t from departures where id = p_to for update;
   if not found then perform _err('NOT_FOUND', 'Departure not found'); end if;
   if t.route_id <> f.route_id then perform _err('INVALID', 'You can only move a booking to the same route'); end if;
-  lft := _left(t);
+  if t.status <> 'scheduled' then perform _err('INVALID', 'That departure is cancelled'); end if;
+  if t.departs_at <= now() then perform _err('INVALID', 'That departure has already left'); end if;
+  if b.status not in ('paid', 'paid_overbooked', 'held') then perform _err('INVALID', 'Only active bookings can be moved'); end if;
+  lft := _left(t, b.id);
   if (b.product = 'private' and lft <> t.capacity) or (b.product = 'shared' and lft < b.seats_taken) then
     perform _err('SOLD_OUT', 'Not enough free seats on that departure');
   end if;
@@ -500,3 +559,26 @@ begin
     'departure', (select x from jsonb_array_elements(admin_departures(d.departs_at, d.departs_at + interval '1 second')) x where x->>'id' = d.id::text),
     'bookings', coalesce((select jsonb_agg(_booking_json(b) order by b.created_at) from bookings b where b.departure_id = d.id and b.status in ('paid', 'paid_overbooked')), '[]'::jsonb));
 end $$;
+
+-- ---------------------------------------------------------------- settings validation
+
+-- Admins write the settings row directly (RLS); this trigger keeps the values the business functions rely on sane.
+create or replace function _check_settings() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare s jsonb := new.data; n numeric;
+begin
+  if (s->>'holdMinutes')::numeric not between 5 and 60 then perform _err('INVALID', 'Seat hold must be 5–60 minutes'); end if;
+  if (s->>'vatRate')::numeric not between 0 and 0.3 then perform _err('INVALID', 'VAT rate must be between 0 and 0.3 (e.g. 0.095)'); end if;
+  if (s->>'maxPassengersOnline')::numeric not between 1 and 60 then perform _err('INVALID', 'Max passengers online must be 1–60'); end if;
+  if (s->>'defaultSalesCloseMinutes')::numeric not between 0 and 240 then perform _err('INVALID', 'Sales close must be 0–240 minutes'); end if;
+  if (s->>'minSeatPrice')::numeric < 0 or (s->>'minSeatPrice')::numeric > (s->>'maxSeatPrice')::numeric
+     or (s->>'minPrivatePrice')::numeric < 0 or (s->>'minPrivatePrice')::numeric > (s->>'maxPrivatePrice')::numeric then
+    perform _err('INVALID', 'Minimum prices must be at least 0 and not above the maximum');
+  end if;
+  for n in select (g->>'percent')::numeric from jsonb_array_elements(coalesce(s->'groupDiscounts', '[]')) g loop
+    if n is null or n not between 0 and 50 then perform _err('INVALID', 'Group discounts must be 0–50 %'); end if;
+  end loop;
+  return new;
+end $$;
+
+create trigger settings_valid before insert or update on settings for each row execute function _check_settings();

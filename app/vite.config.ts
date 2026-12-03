@@ -16,6 +16,8 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/main.tsx', 'src/vite-env.d.ts', 'src/api/supabase/**'],
       reporter: ['text-summary', 'html'],
+      // CI fails below these floors (current: ~92 % statements, ~82 % branches).
+      thresholds: { statements: 90, branches: 80, functions: 60, lines: 90 },
     },
   },
 });

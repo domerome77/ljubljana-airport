@@ -1,3 +1,4 @@
+// Admin area shell and routes.
 import { NavLink, Route, Routes } from 'react-router-dom';
 import type { Api } from '../../api/Api';
 import { RequireRole } from '../RequireRole';
@@ -6,6 +7,7 @@ import { Departures } from './Departures';
 import { Manifest } from './Manifest';
 import { SettingsPage } from './Settings';
 import { Staff } from './Staff';
+import { PaymentAlerts } from './PaymentAlerts';
 import { TodayBoard } from './TodayBoard';
 import { Vehicles } from './Vehicles';
 
@@ -49,7 +51,7 @@ export function AdminApp({ api, now }: AdminProps) {
           />
           <main className="wrap staff-main">
             <Routes>
-              <Route index element={<TodayBoard api={api} now={now} />} />
+              <Route index element={<><PaymentAlerts api={api} /><TodayBoard api={api} now={now} /></>} />
               <Route path="departures" element={<Departures api={api} now={now} />} />
               <Route path="vehicles" element={<Vehicles api={api} />} />
               <Route path="bookings" element={<Bookings api={api} now={now} />} />

@@ -1,3 +1,4 @@
+// Formatting helpers for emails/PDFs (EUR, Ljubljana local time).
 const TZ = 'Europe/Ljubljana';
 export const eur = (n: number): string => `${Number(n).toFixed(2)} €`;
 export const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

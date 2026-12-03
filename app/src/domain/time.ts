@@ -1,3 +1,4 @@
+// Europe/Ljubljana time helpers. All instants are stored in UTC; everything shown to people is local time.
 export const TZ = 'Europe/Ljubljana';
 
 const parts = (iso: string) => {

@@ -1,3 +1,4 @@
+// Passenger details + "Pay" step: holds the seats, then redirects to the payment page.
 import { useState, type FormEvent } from 'react';
 import { ApiError, type HoldResult, type PublicApi } from '../api/Api';
 import { formatEur } from '../domain/money';

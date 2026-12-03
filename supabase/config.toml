@@ -7,3 +7,8 @@ verify_jwt = false
 
 [functions.staff-actions]
 verify_jwt = false   # the function checks the caller's staff role itself
+
+# Staff accounts are created only by admin invitation (staff-actions → invite). No public sign-up.
+# Applied to the hosted project with `supabase config push` (or Dashboard → Authentication → Sign In / Providers).
+[auth]
+enable_signup = false

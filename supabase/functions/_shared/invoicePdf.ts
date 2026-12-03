@@ -1,3 +1,4 @@
+// Invoice / credit note PDF (pdf-lib, WinAnsi-safe text).
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { InvoiceDoc } from './emails.ts';
 import { eur, longDate, pct } from './format.ts';

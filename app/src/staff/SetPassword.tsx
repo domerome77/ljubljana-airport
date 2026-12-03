@@ -1,3 +1,4 @@
+// Set-password screen reached from a staff invite email.
 import { useState, type FormEvent } from 'react';
 import '../styles/staff.css';
 import { errMsg } from './useLoad';

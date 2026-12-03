@@ -1,3 +1,4 @@
+// Static passenger-facing copy (benefits, steps, FAQ).
 export const STEPS = [
   { title: 'Choose your van', text: 'Pick Ljubljana or Bled, shared or private, and the departure that suits you. You see exactly how many seats are left.' },
   { title: 'Pay securely online', text: 'Credit card (Visa, Mastercard), Apple Pay, Google Pay or Revolut Pay. No account needed — just your email for the ticket and the invoice.' },

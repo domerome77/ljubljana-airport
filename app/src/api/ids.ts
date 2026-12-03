@@ -1,3 +1,4 @@
+// Booking reference / token / uuid generators (crypto-random) used by the demo API.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function randomBytes(n: number): Uint8Array {

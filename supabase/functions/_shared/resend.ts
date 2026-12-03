@@ -1,3 +1,4 @@
+// Resend email API client.
 export interface EmailMessage { from: string; to: string; subject: string; html: string; text: string; replyTo?: string; attachments?: { filename: string; content: string }[] }
 
 export async function sendEmail(apiKey: string, m: EmailMessage, fetchImpl: typeof fetch = fetch): Promise<{ id: string }> {

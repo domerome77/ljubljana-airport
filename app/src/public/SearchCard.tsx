@@ -1,3 +1,4 @@
+// Search fields (destination, shared/private, passengers), departure list and price summary.
 import type { ReactNode } from 'react';
 import { formatEur } from '../domain/money';
 import type { Product, RouteCode } from '../domain/types';

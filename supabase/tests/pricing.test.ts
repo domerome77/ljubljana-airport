@@ -3,7 +3,7 @@ import { defaultSettings } from '../../app/src/api/mock/seed';
 import { freshDb } from './setup';
 
 test('default settings row equals the app demo defaults', async () => {
-  const t = await freshDb();
+  const t = await freshDb({ placeholderCompany: true });
   const { data } = await t.one<{ data: unknown }>('service_role', 'select data from settings where id = 1');
   expect(data).toEqual(defaultSettings());
 });

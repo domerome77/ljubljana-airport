@@ -1,4 +1,6 @@
-import { ApiError } from '../Api';
+// Demo backend that runs entirely in the browser (localStorage). Mirrors the SQL rules in
+// supabase/migrations/0002_functions.sql — keep both in step; shared vectors in domain/vectors.json pin the pricing.
+import { ApiError, type PaymentAlert } from '../Api';
 import type {
   Api, BookingRow, DepartureAdminView, DepartureInput, DeskBookInput, HoldInput, HoldResult, PublicBookingView, StaffUser, VehicleInput,
 } from '../Api';
@@ -6,7 +8,7 @@ import { isSellable, privateAvailable, seatsLeft } from '../../domain/availabili
 import { quotePrivate, quoteShared, seatPrice } from '../../domain/pricing';
 import { addDaysYmd, localHm, localYmd, toUtcFromLocal } from '../../domain/time';
 import type {
-  Booking, BookingStatus, Departure, Product, PublicDeparture, Quote, Route, RouteCode, Settings, StaffRole, Vehicle,
+  Booking, BookingStatus, Buyer, Departure, Product, PublicDeparture, Quote, Route, RouteCode, Settings, StaffRole, Vehicle,
 } from '../../domain/types';
 import { bookingRef, bookingToken, uuid } from '../ids';
 import { demoState, emptyState } from './seed';
@@ -24,6 +26,17 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ACTIVE: BookingStatus[] = ['paid', 'paid_overbooked'];
 
 const PAYMENTS_OFF_MSG = 'Online booking is paused right now — please buy your ticket at the GoOpti desk in arrivals';
+
+/** Same limits as SQL `_validate_buyer`. */
+function validateBuyer(b: Buyer): void {
+  if ((b.name ?? '').length > 120 || (b.email ?? '').length > 120 || (b.phone ?? '').length > 40) {
+    throw new ApiError('INVALID', 'Name and email can be at most 120 characters, phone at most 40');
+  }
+  const c = b.company;
+  if (c && (!c.name?.trim() || !c.address?.trim() || !c.vatId?.trim() || c.name.length > 200 || c.address.length > 200 || c.vatId.length > 40)) {
+    throw new ApiError('INVALID', 'Company name, address and VAT ID are required');
+  }
+}
 
 export class MockApi implements Api {
   readonly isDemo = true;
@@ -171,7 +184,8 @@ export class MockApi implements Api {
     if (!buyer.name?.trim()) throw new ApiError('INVALID', 'Name is required');
     if (channel === 'web' && !EMAIL_RE.test(buyer.email ?? '')) throw new ApiError('INVALID', 'Email is required');
     if (buyer.email && !EMAIL_RE.test(buyer.email)) throw new ApiError('INVALID', 'Email is invalid');
-    if (!Number.isInteger(passengers) || passengers < 1) throw new ApiError('INVALID', 'Invalid number of passengers');
+    validateBuyer(buyer);
+    if (!Number.isInteger(passengers) || passengers < 1 || passengers > 60) throw new ApiError('INVALID', 'Invalid number of passengers');
     if (channel === 'web' && product === 'shared' && passengers > s.maxPassengersOnline) {
       throw new ApiError('INVALID', `Online bookings are limited to ${s.maxPassengersOnline} passengers`);
     }
@@ -206,6 +220,8 @@ export class MockApi implements Api {
     const b = this.findBooking(bookingId, token);
     if (!this.paymentsOn()) throw new ApiError('PAYMENTS_OFF', PAYMENTS_OFF_MSG);
     if (!this.isActive(b) || b.status !== 'held') throw new ApiError('SALES_CLOSED', 'Your reservation expired');
+    this.state.paymentsStarted = [...new Set([...(this.state.paymentsStarted ?? []), b.id])];
+    this.persist();
     return { checkoutUrl: `#/booking/${b.id}?t=${b.token}&demo=pay` };
   }
 
@@ -241,6 +257,7 @@ export class MockApi implements Api {
       departsAt: d.departsAt, product: b.product, passengers: b.passengers, amount: b.amount, lines: b.breakdown,
       plate: paid ? this.vehicle(d.vehicleId).plate : null, meetingPoint: this.state.settings.meetingPoint,
       supportPhone: this.state.settings.supportPhone, buyerName: b.buyer.name, holdExpiresAt: b.holdExpiresAt,
+      paymentStarted: (this.state.paymentsStarted ?? []).includes(b.id),
     };
   }
 
@@ -435,7 +452,10 @@ export class MockApi implements Api {
     const from = this.dep(b.departureId);
     const to = this.dep(toDepartureId);
     if (to.routeId !== from.routeId) throw new ApiError('INVALID', 'You can only move a booking to the same route');
-    const left = this.left(to);
+    if (to.status !== 'scheduled') throw new ApiError('INVALID', 'That departure is cancelled');
+    if (Date.parse(to.departsAt) <= Date.parse(this.now())) throw new ApiError('INVALID', 'That departure has already left');
+    if (!ACTIVE.includes(b.status) && b.status !== 'held') throw new ApiError('INVALID', 'Only active bookings can be moved');
+    const left = this.left(to, b.id);
     const fits = b.product === 'private' ? left === to.capacity : left >= b.seatsTaken;
     if (!fits) throw new ApiError('SOLD_OUT', 'Not enough free seats on that departure');
     b.departureId = to.id;
@@ -474,5 +494,15 @@ export class MockApi implements Api {
     if (this.state.staff.some((s) => s.email.toLowerCase() === email.toLowerCase())) throw new ApiError('CONFLICT', 'This user already exists');
     this.state.staff.push({ id: uuid(), email, role, displayName: displayName || email, password: 'demo' });
     this.persist();
+  }
+
+  // Payment alerts come only from the live Revolut webhook; the demo never has any.
+  async listPaymentAlerts(): Promise<PaymentAlert[]> {
+    this.requireRole('admin');
+    return [];
+  }
+
+  async resolvePaymentAlert(): Promise<void> {
+    this.requireRole('admin');
   }
 }

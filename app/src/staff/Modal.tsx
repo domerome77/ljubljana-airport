@@ -1,3 +1,4 @@
+// Accessible modal dialog used by staff screens.
 import { useEffect, type ReactNode } from 'react';
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {

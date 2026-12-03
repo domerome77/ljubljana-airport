@@ -1,3 +1,4 @@
+// Departures per day with seat usage; repeat a departure over a date range.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Api, DepartureAdminView } from '../../api/Api';

@@ -1,3 +1,4 @@
+// Root router (HashRouter): passenger landing, booking result/ticket, desk and admin areas.
 import { HashRouter, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { getApi } from './api';
 import { BookingResult } from './public/BookingResult';

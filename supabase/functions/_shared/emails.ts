@@ -1,3 +1,4 @@
+// HTML + text templates for the confirmation, invoice, credit note and update emails.
 import { esc, eur, localDate, localTime, longDate, pct } from './format.ts';
 
 export interface BookingView {
@@ -81,4 +82,41 @@ export function renderInvoiceEmail(inv: InvoiceDoc): Rendered {
   const text = [`${title} ${inv.number}`, `${c.name}, ${c.address}, VAT ID ${c.vatId}`, `Bill to: ${b.company ? `${b.company.name}, ${b.company.address}, VAT ID ${b.company.vatId}` : b.name}`,
     ...inv.lines.map((l) => `${l.description}: ${eur(l.gross)}`), `Net ${eur(inv.net)} · VAT ${pct(inv.vatRate)} ${eur(inv.vat)} · Total ${eur(inv.gross)}`].join('\n');
   return { subject, html, text };
+}
+
+/**
+ * Sent instead of the ticket when a payment arrived after the seats were gone (hold expired and resold, departure or booking cancelled).
+ * The passenger must not walk to a van that has no seat for them; staff rebook or refund (operator is alerted separately).
+ */
+export function renderOverbookedEmail(v: BookingView, o: { ticketUrl: string }): Rendered {
+  const subject = `Payment received — we're arranging your transfer · ${v.ref}`;
+  const when = `${localTime(v.departsAt)} ${localDate(v.departsAt)}`;
+  const html = wrap(`
+<div style="background:#fff;border-radius:14px;padding:24px;border:1px solid #e6e9ee">
+  <h1 style="margin:0 0 8px;font-size:22px">We received your payment of ${esc(eur(v.amount))}</h1>
+  <p>Your payment for <b>${esc(v.routeName)}</b> at ${esc(when)} (booking <b>${esc(v.ref)}</b>) arrived after your seats were no longer available.</p>
+  <p><b>Please don't go to the van yet.</b> Our team will contact you shortly to move you to the next departure or refund you in full.</p>
+  <p>Questions or in a hurry? Call ${esc(v.supportPhone)}.</p>
+  <p style="font-size:13px;color:#5b6675"><a href="${esc(o.ticketUrl)}">Booking status</a></p>
+</div>`);
+  const text = [subject, '', `We received ${eur(v.amount)} for ${v.routeName} at ${when} (${v.ref}), but your seats were no longer available.`,
+    "Please don't go to the van yet — we'll contact you shortly to rebook or refund you in full.", `Call: ${v.supportPhone}`, `Status: ${o.ticketUrl}`].join('\n');
+  return { subject, html, text };
+}
+
+const ALERT_TITLES: Record<string, string> = {
+  amount_mismatch: 'Revolut payment does not match the booking amount — booking NOT marked paid',
+  duplicate_payment: 'Booking paid twice — refund the second payment in Revolut Business',
+  overbooked: 'Paid but no seat — rebook or refund the passenger',
+};
+
+/** Operator alert (plain, internal). */
+export function renderAlertEmail(a: { bookingId: string | null; kind: string; details: Record<string, unknown> }): Rendered {
+  const title = ALERT_TITLES[a.kind] ?? a.kind;
+  const lines = [`Booking id: ${a.bookingId ?? '—'}`, ...Object.entries(a.details).map(([k, val]) => `${k}: ${String(val)}`)];
+  return {
+    subject: `[LJU shuttle] ${title}`,
+    text: [title, '', ...lines, '', 'Open Admin → Bookings and search for the booking. See docs/RUNBOOK.md.'].join('\n'),
+    html: wrap(`<h2 style="margin:0 0 12px">${esc(title)}</h2><pre style="font-size:13px">${esc(lines.join('\n'))}</pre><p>Open Admin → Bookings and search for the booking. See docs/RUNBOOK.md.</p>`),
+  };
 }

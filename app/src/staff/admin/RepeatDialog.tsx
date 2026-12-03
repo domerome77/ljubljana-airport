@@ -1,3 +1,4 @@
+// Dialog to copy a departure to chosen weekdays in a date range.
 import { useState, type FormEvent } from 'react';
 import type { Api, DepartureAdminView } from '../../api/Api';
 import { addDaysYmd, formatLocal, localYmd } from '../../domain/time';

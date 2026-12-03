@@ -1,3 +1,4 @@
+// Passenger-facing text helpers ("in 25 min", "2 seats left").
 import { minutesUntil } from '../domain/time';
 
 export function relativeIn(iso: string, nowIso: string): string | null {

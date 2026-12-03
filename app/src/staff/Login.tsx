@@ -1,3 +1,4 @@
+// Staff sign-in form.
 import { useState, type FormEvent } from 'react';
 import type { StaffApi, StaffUser } from '../api/Api';
 import { errMsg } from './useLoad';

@@ -1,3 +1,4 @@
+// Passenger landing page: hero with the booking card, information sections, FAQ.
 import { useEffect, useState } from 'react';
 import type { PublicApi } from '../api/Api';
 import { formatEurShort } from '../domain/money';

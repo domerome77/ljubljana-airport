@@ -1,3 +1,4 @@
+// Edge Function (public): creates or reuses the Revolut order for a held booking and returns its checkout URL.
 import { makeDeps } from '../_shared/deps.ts';
 import { handleCreateCheckout } from '../_shared/handlers.ts';
 import { cors, json } from '../_shared/http.ts';

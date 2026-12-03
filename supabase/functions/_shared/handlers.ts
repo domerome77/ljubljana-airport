@@ -1,6 +1,11 @@
 // Request handlers with injected dependencies — unit-tested in node, wired to Supabase/Revolut/Resend in each function's index.ts.
-import { renderConfirmationEmail, renderInvoiceEmail, type BookingView, type InvoiceDoc } from './emails.ts';
-import type { RevolutOrderInput } from './revolut.ts';
+//
+// Payment safety rules (see docs/ARCHITECTURE.md → "Payment flow"):
+//  • a booking is marked paid only after the order is re-read from Revolut and its state, amount and currency match;
+//  • a booking has at most one Revolut order (first writer wins, losing orders are cancelled);
+//  • anything that needs a human (amount mismatch, duplicate charge, paid-but-overbooked) is recorded as an alert and emailed to the operator.
+import { renderAlertEmail, renderConfirmationEmail, renderInvoiceEmail, renderOverbookedEmail, type BookingView, type InvoiceDoc } from './emails.ts';
+import type { RevolutOrder, RevolutOrderInput } from './revolut.ts';
 import { verifyRevolutSignature } from './revolut.ts';
 import { toBase64, type EmailMessage } from './resend.ts';
 
@@ -9,30 +14,43 @@ export interface HeldBooking {
   revolutOrderId?: string | null; checkoutUrl?: string | null;
 }
 export interface Documents { booking: { id: string; token: string; buyer: { name: string; email?: string } }; view: BookingView; invoice: InvoiceDoc | null; creditNote: InvoiceDoc | null }
-export interface EmailLog { bookingId: string; kind: 'confirmation' | 'invoice' | 'credit_note' | 'update'; to: string; status: 'sent' | 'failed'; providerId?: string; error?: string }
+export type EmailKind = 'confirmation' | 'invoice' | 'credit_note' | 'update' | 'overbooked' | 'alert';
+export interface EmailLog { bookingId: string; kind: EmailKind; to: string; status: 'sent' | 'failed'; providerId?: string; error?: string }
+export type AlertKind = 'amount_mismatch' | 'duplicate_payment' | 'overbooked';
+export interface PaymentAlert { bookingId: string | null; kind: AlertKind; details: Record<string, unknown> }
 
 export interface Deps {
   db: {
     getHeldBooking(id: string, token: string): Promise<HeldBooking | null>;
-    setRevolutOrder(id: string, orderId: string, checkoutUrl: string): Promise<void>;
+    /** Stores the order only if the booking has none yet; returns the order that is stored afterwards (the winner). */
+    claimRevolutOrder(id: string, orderId: string, checkoutUrl: string): Promise<{ orderId: string; checkoutUrl: string }>;
     findByRevolutOrder(orderId: string): Promise<string | null>;
     findByRef(ref: string): Promise<string | null>;
-    hasSentConfirmation(bookingId: string): Promise<boolean>;
-    markPaid(id: string, method: 'revolut', orderId: string): Promise<{ alreadyPaid: boolean }>;
+    paymentInfo(bookingId: string): Promise<{ amount: number; status: string; revolutOrderId: string | null }>;
+    hasSent(bookingId: string, kind: EmailKind): Promise<boolean>;
+    markPaid(id: string, method: 'revolut', orderId: string): Promise<{ alreadyPaid: boolean; status: string }>;
     documents(id: string): Promise<Documents>;
     bookingIdsOfDeparture(departureId: string): Promise<string[]>;
     logEmail(e: EmailLog): Promise<void>;
+    recordAlert(a: PaymentAlert): Promise<void>;
     onlinePaymentsEnabled(): Promise<boolean>;
   };
-  revolut(o: RevolutOrderInput): Promise<{ id: string; checkoutUrl: string }>;
+  revolut: {
+    createOrder(o: RevolutOrderInput): Promise<{ id: string; checkoutUrl: string }>;
+    getOrder(id: string): Promise<RevolutOrder>;
+    cancelOrder(id: string): Promise<void>;
+  };
   send(m: EmailMessage): Promise<{ id: string }>;
   pdf(inv: InvoiceDoc): Promise<Uint8Array>;
   inviteUser(email: string, role: 'admin' | 'desk', displayName: string): Promise<void>;
-  env: { publicBaseUrl: string; mailFrom: string; webhookSecret: string; now: () => number; holdMinutes: number };
+  env: { publicBaseUrl: string; mailFrom: string; alertEmail: string; webhookSecret: string; now: () => number; holdMinutes: number };
 }
 
 export interface Result { status: number; body?: unknown }
 const err = (status: number, code: string, message: string): Result => ({ status, body: { code, message } });
+
+/** Minimum hold time left for starting a payment. */
+export const MIN_CHECKOUT_MS = 2 * 60_000;
 
 export const ticketUrl = (base: string, id: string, token: string) => `${base.replace(/\/?$/, '/')}#/booking/${id}?t=${token}`;
 
@@ -43,18 +61,23 @@ export async function handleCreateCheckout(deps: Deps, body: { bookingId?: strin
   if (!(await deps.db.onlinePaymentsEnabled())) {
     return err(409, 'PAYMENTS_OFF', 'Online booking is paused right now — please buy your ticket at the GoOpti desk in arrivals');
   }
-  if (b.status !== 'held' || !b.holdExpiresAt || Date.parse(b.holdExpiresAt) <= deps.env.now()) {
+  // Refuse when the hold is (nearly) over: a payment finishing after expiry could find the seats resold.
+  if (b.status !== 'held' || !b.holdExpiresAt || Date.parse(b.holdExpiresAt) - deps.env.now() < MIN_CHECKOUT_MS) {
     return err(409, 'SALES_CLOSED', 'Your reservation expired — please choose your departure again');
   }
   // Reuse the pending order: a second order would leave the first payment unmatched.
   if (b.revolutOrderId && b.checkoutUrl) return { status: 200, body: { checkoutUrl: b.checkoutUrl } };
   const remainingMin = Math.max(1, Math.floor((Date.parse(b.holdExpiresAt) - deps.env.now()) / 60_000));
-  const order = await deps.revolut({
+  const order = await deps.revolut.createOrder({
     amountMinor: Math.round(Number(b.amount) * 100), currency: 'EUR', description: `GoOpti transfer ${b.routeName} · ${b.ref}`,
     email: b.email, reference: b.ref, redirectUrl: ticketUrl(deps.env.publicBaseUrl, b.id, b.token), expireAfter: `PT${remainingMin}M`,
   });
-  await deps.db.setRevolutOrder(b.id, order.id, order.checkoutUrl);
-  return { status: 200, body: { checkoutUrl: order.checkoutUrl } };
+  const stored = await deps.db.claimRevolutOrder(b.id, order.id, order.checkoutUrl);
+  if (stored.orderId !== order.id) {
+    // A parallel request stored its order first: void ours so the passenger can only ever pay one.
+    await deps.revolut.cancelOrder(order.id).catch((e) => console.error('cancel losing Revolut order failed', order.id, e));
+  }
+  return { status: 200, body: { checkoutUrl: stored.checkoutUrl } };
 }
 
 async function deliver(deps: Deps, bookingId: string, kind: EmailLog['kind'], to: string, m: Omit<EmailMessage, 'from' | 'to'>) {
@@ -77,13 +100,37 @@ async function deliverInvoice(deps: Deps, bookingId: string, to: string, inv: In
   }
 }
 
-export async function sendBookingEmails(deps: Deps, bookingId: string, o: { updated?: boolean; ticketOnly?: boolean } = {}): Promise<void> {
+/**
+ * Ticket (or apology for an overbooked payment) + invoice.
+ * `onlyMissing` skips emails already sent successfully — used by webhook retries so nothing goes out twice.
+ */
+export async function sendBookingEmails(deps: Deps, bookingId: string, o: { updated?: boolean; ticketOnly?: boolean; onlyMissing?: boolean } = {}): Promise<void> {
   const docs = await deps.db.documents(bookingId);
   const to = docs.booking.buyer.email;
   if (!to) return;
-  const conf = renderConfirmationEmail(docs.view, { baseUrl: deps.env.publicBaseUrl, ticketUrl: ticketUrl(deps.env.publicBaseUrl, docs.booking.id, docs.booking.token), updated: o.updated });
-  await deliver(deps, bookingId, o.updated ? 'update' : 'confirmation', to, conf);
-  if (!o.ticketOnly && docs.invoice) await deliverInvoice(deps, bookingId, to, docs.invoice);
+  const link = ticketUrl(deps.env.publicBaseUrl, docs.booking.id, docs.booking.token);
+  const overbooked = docs.view.status === 'paid_overbooked';
+  const firstKind: EmailKind = o.updated ? 'update' : overbooked ? 'overbooked' : 'confirmation';
+  if (!o.onlyMissing || !(await deps.db.hasSent(bookingId, firstKind))) {
+    const first = overbooked && !o.updated
+      ? renderOverbookedEmail(docs.view, { ticketUrl: link })
+      : renderConfirmationEmail(docs.view, { baseUrl: deps.env.publicBaseUrl, ticketUrl: link, updated: o.updated });
+    await deliver(deps, bookingId, firstKind, to, first);
+  }
+  if (!o.ticketOnly && docs.invoice && (!o.onlyMissing || !(await deps.db.hasSent(bookingId, 'invoice')))) {
+    await deliverInvoice(deps, bookingId, to, docs.invoice);
+  }
+}
+
+/** Records a payment problem for staff and emails the operator. Never throws — the payment flow must not fail on alerting. */
+async function raiseAlert(deps: Deps, alert: PaymentAlert): Promise<void> {
+  try {
+    await deps.db.recordAlert(alert);
+  } catch (e) {
+    console.error('recordAlert failed', alert, e);
+  }
+  if (deps.env.alertEmail) await deliver(deps, alert.bookingId ?? '', 'alert', deps.env.alertEmail, renderAlertEmail(alert));
+  console.warn('payment alert', JSON.stringify(alert));
 }
 
 export async function sendCreditNote(deps: Deps, bookingId: string): Promise<void> {
@@ -102,8 +149,28 @@ export async function handleWebhook(deps: Deps, rawBody: string, headers: Record
   const bookingId = (await deps.db.findByRevolutOrder(evt.order_id))
     ?? (evt.merchant_order_ext_ref ? await deps.db.findByRef(evt.merchant_order_ext_ref) : null);
   if (!bookingId) return { status: 204 }; // not ours (other integrations on the same merchant account)
-  const r = await deps.db.markPaid(bookingId, 'revolut', evt.order_id);
-  if (!r.alreadyPaid || !(await deps.db.hasSentConfirmation(bookingId))) await sendBookingEmails(deps, bookingId);
+
+  // Never trust the event alone: re-read the order and compare it with what this booking costs.
+  const [order, info] = await Promise.all([deps.revolut.getOrder(evt.order_id), deps.db.paymentInfo(bookingId)]);
+  // 200 (not an error) for refusals below: retrying would not change the outcome, a human has to look.
+  if (order.state.toUpperCase() !== 'COMPLETED') return { status: 200, body: { ignored: 'order not completed' } };
+  const expectedMinor = Math.round(info.amount * 100);
+  if (order.currency !== 'EUR' || order.amountMinor !== expectedMinor) {
+    await raiseAlert(deps, { bookingId, kind: 'amount_mismatch',
+      details: { orderId: order.id, paidMinor: order.amountMinor, currency: order.currency, expectedMinor } });
+    return { status: 200, body: { ignored: 'amount mismatch' } };
+  }
+  const alreadyPaid = info.status === 'paid' || info.status === 'paid_overbooked';
+  if (alreadyPaid && info.revolutOrderId && info.revolutOrderId !== order.id) {
+    await raiseAlert(deps, { bookingId, kind: 'duplicate_payment', details: { orderId: order.id, paidOrderId: info.revolutOrderId, amountMinor: order.amountMinor } });
+    return { status: 200, body: { ignored: 'duplicate payment' } };
+  }
+
+  const r = await deps.db.markPaid(bookingId, 'revolut', order.id);
+  if (!r.alreadyPaid && r.status === 'paid_overbooked') {
+    await raiseAlert(deps, { bookingId, kind: 'overbooked', details: { orderId: order.id, amountMinor: order.amountMinor } });
+  }
+  await sendBookingEmails(deps, bookingId, { onlyMissing: true });
   return { status: 204 };
 }
 
@@ -113,6 +180,15 @@ export type StaffActionBody =
   | { action: 'invite'; email: string; role: 'admin' | 'desk'; displayName: string };
 
 export async function handleStaffAction(deps: Deps, role: 'admin' | 'desk' | null, body: StaffActionBody): Promise<Result> {
+  try {
+    return await runStaffAction(deps, role, body);
+  } catch (e) {
+    console.error('staff action failed', body?.action, e);
+    return err(500, 'INVALID', 'The action failed — please try again');
+  }
+}
+
+async function runStaffAction(deps: Deps, role: 'admin' | 'desk' | null, body: StaffActionBody): Promise<Result> {
   if (!role) return err(403, 'FORBIDDEN', 'Not allowed');
   const adminOnly = ['invite', 'send-credit-note', 'send-update', 'notify-vehicle-change'];
   if (adminOnly.includes(body.action) && role !== 'admin') return err(403, 'FORBIDDEN', 'Not allowed');

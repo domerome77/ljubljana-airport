@@ -1,3 +1,4 @@
+// Small data-loading hook with error message helper for staff screens.
 import { useCallback, useEffect, useState } from 'react';
 
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; reload: () => Promise<void> } {

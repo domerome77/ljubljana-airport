@@ -1,3 +1,4 @@
+// List of upcoming departures with live seats left; nearest first.
 import { useState } from 'react';
 import { formatEurShort } from '../domain/money';
 import { dayLabel, formatLocal } from '../domain/time';

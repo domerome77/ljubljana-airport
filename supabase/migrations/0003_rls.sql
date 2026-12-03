@@ -16,12 +16,14 @@ alter table invoices enable row level security;
 alter table counters enable row level security;
 alter table staff enable row level security;
 alter table email_log enable row level security;
+alter table payment_alerts enable row level security;
 
 revoke all on all tables in schema public from anon, authenticated;
 grant select on routes to anon, authenticated;
 grant select, insert, update on vehicles to authenticated;
 grant select, update on settings to authenticated;
-grant select on departures, bookings, invoices, staff, email_log to authenticated;
+grant update (resolved_at) on payment_alerts to authenticated;
+grant select on departures, bookings, invoices, staff, email_log, payment_alerts to authenticated;
 grant all on all tables in schema public to service_role;
 
 create policy routes_read on routes for select using (true);
@@ -34,6 +36,8 @@ create policy departures_read on departures for select to authenticated using (_
 create policy bookings_read on bookings for select to authenticated using (_is_staff(array['admin', 'desk']));
 create policy invoices_read on invoices for select to authenticated using (_is_staff(array['admin', 'desk']));
 create policy email_log_read on email_log for select to authenticated using (_is_staff(array['admin', 'desk']));
+create policy payment_alerts_read on payment_alerts for select to authenticated using (_is_staff(array['admin']));
+create policy payment_alerts_resolve on payment_alerts for update to authenticated using (_is_staff(array['admin'])) with check (_is_staff(array['admin']));
 create policy staff_read on staff for select to authenticated using (user_id = auth.uid() or _is_staff(array['admin']));
 
 -- Functions: nothing is executable unless granted below.

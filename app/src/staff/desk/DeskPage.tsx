@@ -1,3 +1,4 @@
+// Airport desk: sell seats from the same live inventory, take card/cash, print the ticket.
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Api, PublicBookingView } from '../../api/Api';
 import { formatEur } from '../../domain/money';

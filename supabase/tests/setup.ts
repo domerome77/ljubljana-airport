@@ -63,7 +63,12 @@ export class TestDb {
   }
 }
 
-export async function freshDb(): Promise<TestDb> {
+/**
+ * New in-memory database with all migrations and one admin + one desk user.
+ * By default the issuer company data is filled in (sales are refused while it is still the placeholder);
+ * pass `{ placeholderCompany: true }` to keep the shipped defaults.
+ */
+export async function freshDb(opts: { placeholderCompany?: boolean } = {}): Promise<TestDb> {
   const db = new PGlite();
   await db.exec(SUPABASE_STUB);
   for (const f of MIGRATIONS) await db.exec(readFileSync(join(__dirname, '..', 'migrations', f), 'utf8'));
@@ -71,5 +76,8 @@ export async function freshDb(): Promise<TestDb> {
     insert into auth.users (id, email) values ('${ADMIN}', 'admin@test'), ('${DESK}', 'desk@test');
     insert into staff (user_id, email, role, display_name) values ('${ADMIN}', 'admin@test', 'admin', 'Admin'), ('${DESK}', 'desk@test', 'desk', 'Desk');
   `);
+  if (!opts.placeholderCompany) {
+    await db.exec(`update settings set data = jsonb_set(data, '{company}', data->'company' || '{"vatId":"SI12345678","address":"Letališka 1, 4210 Brnik"}') where id = 1`);
+  }
   return new TestDb(db);
 }

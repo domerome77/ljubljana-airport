@@ -1,3 +1,4 @@
+// Create/edit a departure: van, time, prices, sales close, blocked seats.
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Api, DepartureAdminView } from '../../api/Api';
 import { localHm, localYmd, toUtcFromLocal } from '../../domain/time';

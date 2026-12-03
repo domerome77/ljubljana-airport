@@ -1,3 +1,4 @@
+// Accepted payment method badges shown under the Pay button.
 const CardIcon = () => (
   <svg width="18" height="14" viewBox="0 0 24 18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
     <rect x="1" y="1" width="22" height="16" rx="3" /><path d="M1 6h22" />

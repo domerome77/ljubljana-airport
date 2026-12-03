@@ -1,3 +1,4 @@
+// Printable ticket (QR, plate, meeting point) shown after payment and printed at the desk.
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import type { PublicBookingView } from '../api/Api';

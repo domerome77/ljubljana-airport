@@ -1,3 +1,4 @@
+// Staff list and invitations (admin only).
 import { useState, type FormEvent } from 'react';
 import type { Api } from '../../api/Api';
 import type { StaffRole } from '../../domain/types';

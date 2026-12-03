@@ -1,3 +1,4 @@
+// Visual seat bar (sold / held / blocked / free) and its legend.
 import type { DepartureAdminView } from '../../api/Api';
 import { seatStats } from './seatStats';
 

@@ -1,3 +1,5 @@
+// Route guard: renders children only for a signed-in staff member with an allowed role.
+// UI convenience only — the database enforces roles on every call.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Api, StaffUser } from '../api/Api';
 import type { StaffRole } from '../domain/types';

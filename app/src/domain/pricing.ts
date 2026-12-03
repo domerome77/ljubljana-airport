@@ -1,3 +1,4 @@
+// Fill-based tier pricing and group discounts — the single TypeScript source of the price rules (SQL mirrors it).
 import { formatEur, fromCents, toCents } from './money';
 import type { GroupDiscount, PriceTier, Quote, QuoteLine } from './types';
 

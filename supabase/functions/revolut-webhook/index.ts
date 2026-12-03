@@ -1,3 +1,4 @@
+// Edge Function (Revolut → us): verifies the signature, marks the booking paid, sends ticket + invoice.
 import { makeDeps } from '../_shared/deps.ts';
 import { handleWebhook } from '../_shared/handlers.ts';
 

@@ -1,3 +1,5 @@
+// Contract between the UI and the backend. Implemented by MockApi (demo, in-browser) and SupabaseApi (live).
+// All business rules live behind this interface; the UI never computes prices or availability on its own.
 import type {
   Booking, BookingStatus, Buyer, Channel, Departure, Product, PublicDeparture, Quote, QuoteLine, Route, RouteCode,
   Settings, StaffRole, Vehicle,
@@ -19,6 +21,8 @@ export interface PublicBookingView {
   ref: string; status: BookingStatus; routeCode: RouteCode; routeName: string; destinationLabel: string; departsAt: string;
   product: Product; passengers: number; amount: number; lines: QuoteLine[]; plate: string | null;
   meetingPoint: Settings['meetingPoint']; supportPhone: string; buyerName: string; holdExpiresAt: string | null;
+  /** A payment page was opened for this booking — an expired booking may still be confirmed by a late payment. */
+  paymentStarted?: boolean;
 }
 
 export interface PublicApi {
@@ -42,6 +46,12 @@ export type DepartureInput = Omit<Departure, 'id' | 'capacity' | 'status'> & { i
 export type VehicleInput = Omit<Vehicle, 'id'> & { id?: string };
 export type BookingRow = Booking & { departsAt: string; routeCode: RouteCode; plate: string };
 
+/** A payment problem that needs a person (written by the Revolut webhook). */
+export interface PaymentAlert {
+  id: string; bookingId: string | null; bookingRef: string | null;
+  kind: 'amount_mismatch' | 'duplicate_payment' | 'overbooked'; details: Record<string, unknown>; createdAt: string;
+}
+
 export interface StaffApi {
   signIn(email: string, password: string): Promise<StaffUser>;
   signOut(): Promise<void>;
@@ -64,6 +74,9 @@ export interface StaffApi {
   manifest(departureId: string): Promise<{ departure: DepartureAdminView; bookings: Booking[] }>;
   listStaff(): Promise<StaffUser[]>;
   inviteStaff(email: string, role: StaffRole, displayName: string): Promise<void>;
+  /** Unresolved payment alerts, newest first (admin only). */
+  listPaymentAlerts(): Promise<PaymentAlert[]>;
+  resolvePaymentAlert(id: string): Promise<void>;
 }
 
 export type Api = PublicApi & StaffApi & { isDemo: boolean; setPassword?: (pw: string) => Promise<void> };

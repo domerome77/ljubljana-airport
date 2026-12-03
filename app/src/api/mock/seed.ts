@@ -1,3 +1,4 @@
+// Default settings (mirrored by the 0001 migration) and the daily demo timetable with sample bookings.
 import { quotePrivate, quoteShared } from '../../domain/pricing';
 import type { Booking, Departure, Route, RouteCode, Settings, Vehicle } from '../../domain/types';
 import { addDaysYmd, localYmd, toUtcFromLocal } from '../../domain/time';

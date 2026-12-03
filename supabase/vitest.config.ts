@@ -13,6 +13,8 @@ export default defineConfig({
       include: ['functions/_shared/**/*.ts'],
       exclude: ['functions/_shared/deps.ts'],
       reporter: ['text-summary', 'html'],
+      // CI fails below these floors (current: ~98 % statements, ~82 % branches).
+      thresholds: { statements: 95, branches: 80, functions: 90, lines: 95 },
     },
   },
 });

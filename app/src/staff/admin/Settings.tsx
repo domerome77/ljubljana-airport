@@ -1,3 +1,4 @@
+// Prices, limits, discounts, sales settings, company data and the online payments switch.
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Api } from '../../api/Api';
 import type { PriceTier, RouteCode, Settings } from '../../domain/types';

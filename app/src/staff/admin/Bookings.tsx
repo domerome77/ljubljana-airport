@@ -1,3 +1,4 @@
+// Booking search, cancellation (credit note), move, resend emails and CSV export.
 import { useState } from 'react';
 import type { Api, BookingRow, DepartureAdminView } from '../../api/Api';
 import { formatEur } from '../../domain/money';

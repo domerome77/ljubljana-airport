@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { bookingsToCsv } from '../../src/staff/admin/exportCsv';
-import { at, makeApi, renderAdmin } from './helpers';
+import { at, makeApi, renderAdmin, T0 } from './helpers';
 
 test('signed-out users see the login form; desk role is not allowed in admin', async () => {
   const a = await makeApi(null);
@@ -142,4 +142,18 @@ test('admin can switch online payments off', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
   expect(await screen.findByText('Settings saved')).toBeInTheDocument();
   expect(await api.paymentStatus()).toEqual({ onlinePaymentsEnabled: false });
+});
+
+test('open payment alerts are shown on the admin board and can be resolved', async () => {
+  const { api } = await makeApi();
+  const alert = { id: 'al1', bookingId: 'b1', bookingRef: 'LJU-7K3F9Q', kind: 'duplicate_payment' as const, details: { orderId: 'ord_2' }, createdAt: T0 };
+  let open = [alert];
+  api.listPaymentAlerts = vi.fn(async () => open);
+  api.resolvePaymentAlert = vi.fn(async () => { open = []; });
+  renderAdmin(api, '/admin');
+  expect(await screen.findByText(/Booking paid twice/)).toBeInTheDocument();
+  expect(screen.getByText(/LJU-7K3F9Q/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Mark resolved' }));
+  expect(api.resolvePaymentAlert).toHaveBeenCalledWith('al1');
+  await waitFor(() => expect(screen.queryByText(/Booking paid twice/)).not.toBeInTheDocument());
 });

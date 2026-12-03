@@ -186,3 +186,41 @@ test('online payments switch: off refuses web holds and checkout, desk still sel
   await api.signIn('desk@demo', 'demo');
   expect(await codeOf(api.deskBook({ departureId: d.id, product: 'shared', passengers: 1, buyer: { name: 'Walk In' }, channel: 'desk', paymentMethod: 'desk_cash' }))).toBe('OK');
 });
+
+test('parity with SQL: buyer input bounds and company shape', async () => {
+  const { api, d } = await setup();
+  const hold = (b: object) => codeOf(api.hold({ departureId: d.id, product: 'shared', passengers: 1, buyer: b as typeof buyer, channel: 'web' }));
+  expect(await hold({ name: 'x'.repeat(121), email: 'a@example.com' })).toBe('INVALID');
+  expect(await hold({ name: 'Ana', email: 'a@example.com', phone: '1'.repeat(41) })).toBe('INVALID');
+  expect(await hold({ name: 'Ana', email: 'a@example.com', company: { name: 'ACME', address: '', vatId: 'SI1' } })).toBe('INVALID');
+});
+
+test('parity with SQL: at most 60 passengers even at the desk', async () => {
+  const { api, d } = await setup({ seats: 8 });
+  await api.signIn('desk@demo', 'demo');
+  expect(await codeOf(api.deskBook({ departureId: d.id, product: 'shared', passengers: 61, buyer: { name: 'W' }, channel: 'desk', paymentMethod: 'desk_cash' }))).toBe('INVALID');
+});
+
+test('parity with SQL: move only to scheduled future departures; own seats do not count', async () => {
+  const { api, d, v, lj } = await setup({ seats: 1 });
+  await api.signIn('desk@demo', 'demo');
+  const { bookingId } = await api.deskBook({ departureId: d.id, product: 'shared', passengers: 1, buyer: { name: 'W' }, channel: 'desk', paymentMethod: 'desk_cash' });
+  await api.signOut();
+  await api.signIn('admin@demo', 'demo');
+  const mk = (min: number) => api.saveDeparture({ routeId: lj.id, vehicleId: v.id, departsAt: at(min), sellShared: true, sellPrivate: true, privatePrice: null,
+    salesCloseMinutes: 10, blockedSeats: 0, tiers: [] });
+  const cancelled = await mk(300);
+  await api.cancelDeparture(cancelled.id);
+  const past = await mk(-30);
+  expect(await codeOf(api.moveBooking(bookingId, cancelled.id))).toBe('INVALID');
+  expect(await codeOf(api.moveBooking(bookingId, past.id))).toBe('INVALID');
+  expect(await codeOf(api.moveBooking(bookingId, d.id))).toBe('OK');
+});
+
+test('the public view reports that a payment was started', async () => {
+  const { api, d } = await setup();
+  const h = await api.hold({ departureId: d.id, product: 'shared', passengers: 1, buyer, channel: 'web' });
+  expect((await api.getBooking(h.bookingId, h.token)).paymentStarted).toBe(false);
+  await api.startCheckout(h.bookingId, h.token);
+  expect((await api.getBooking(h.bookingId, h.token)).paymentStarted).toBe(true);
+});

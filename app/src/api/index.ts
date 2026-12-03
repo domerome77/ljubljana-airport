@@ -1,3 +1,4 @@
+// Chooses the backend: SupabaseApi when VITE_SUPABASE_URL is configured, otherwise the demo MockApi.
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config';
 import type { Api } from './Api';

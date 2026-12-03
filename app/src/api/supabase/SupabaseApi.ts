@@ -1,6 +1,8 @@
+// Live backend: calls Postgres RPC functions and Edge Functions, maps DB rows to domain types
+// and Postgres/Edge errors to ApiError codes. Holds no business rules of its own.
 import { ApiError, type ApiErrorCode } from '../Api';
 import type {
-  Api, BookingRow, DepartureAdminView, DepartureInput, DeskBookInput, HoldInput, HoldResult, PublicBookingView, StaffUser, VehicleInput,
+  Api, BookingRow, DepartureAdminView, PaymentAlert, DepartureInput, DeskBookInput, HoldInput, HoldResult, PublicBookingView, StaffUser, VehicleInput,
 } from '../Api';
 import type {
   Booking, BookingStatus, Departure, Product, PublicDeparture, Quote, Route, RouteCode, Settings, StaffRole, Vehicle,
@@ -231,5 +233,15 @@ export class SupabaseApi implements Api {
 
   async inviteStaff(email: string, role: StaffRole, displayName: string): Promise<void> {
     await this.invoke('staff-actions', { action: 'invite', email, role, displayName });
+  }
+
+  async listPaymentAlerts(): Promise<PaymentAlert[]> {
+    const rows = await this.table<{ id: string; booking_id: string | null; kind: PaymentAlert['kind']; details: Record<string, unknown>; created_at: string; bookings: { ref: string } | null }[]>(
+      this.sb.from('payment_alerts').select('id, booking_id, kind, details, created_at, bookings(ref)').is('resolved_at', null).order('created_at', { ascending: false }));
+    return rows.map((r) => ({ id: r.id, bookingId: r.booking_id, bookingRef: r.bookings?.ref ?? null, kind: r.kind, details: r.details, createdAt: r.created_at }));
+  }
+
+  async resolvePaymentAlert(id: string): Promise<void> {
+    await this.table(this.sb.from('payment_alerts').update({ resolved_at: new Date().toISOString() }).eq('id', id).select('id'));
   }
 }

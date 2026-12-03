@@ -1,3 +1,4 @@
+// Domain types shared by the UI, the demo backend and (by shape) the database JSON.
 export type RouteCode = 'LJU-LJ' | 'LJU-BLED';
 export type Product = 'shared' | 'private';
 export type Channel = 'web' | 'desk';

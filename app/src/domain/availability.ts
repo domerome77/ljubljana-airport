@@ -1,3 +1,4 @@
+// Seat availability rules: sales-close cut-off and when a private (whole-van) booking is possible.
 import type { Departure } from './types';
 
 export function seatsLeft(capacity: number, blocked: number, takenActive: number): number {

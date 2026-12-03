@@ -1,3 +1,4 @@
+// Persistence for the demo backend: versioned localStorage document, reseeded once per day.
 import type { Booking, Departure, Route, Settings, Vehicle } from '../../domain/types';
 import type { StaffUser } from '../Api';
 
@@ -14,6 +15,8 @@ export interface DemoState {
   settings: Settings;
   staff: (StaffUser & { password: string })[];
   counters: Record<string, number>;
+  /** Bookings for which a (simulated) payment page was opened — mirrors bookings.revolut_order_id being set. */
+  paymentsStarted?: string[];
   emailLog: EmailLogEntry[];
   /** Ljubljana day the demo data was generated for (demo seed only). */
   seededFor: string | null;

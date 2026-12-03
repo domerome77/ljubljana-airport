@@ -1,3 +1,4 @@
+// Printable passenger list for one departure.
 import { useParams } from 'react-router-dom';
 import type { Api } from '../../api/Api';
 import { formatEur } from '../../domain/money';

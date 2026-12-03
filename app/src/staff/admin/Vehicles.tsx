@@ -1,3 +1,4 @@
+// Vehicle register: internal name (never public), plate, seats.
 import { useState, type FormEvent } from 'react';
 import type { Api, VehicleInput } from '../../api/Api';
 import { Modal } from '../Modal';

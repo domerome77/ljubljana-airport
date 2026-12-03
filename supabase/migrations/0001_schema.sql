@@ -68,6 +68,7 @@ create table bookings (
 );
 create index bookings_departure on bookings (departure_id, status);
 create index bookings_email on bookings ((lower(buyer->>'email')));
+create index bookings_revolut_order on bookings (revolut_order_id) where revolut_order_id is not null;
 
 create table invoices (
   id uuid primary key default gen_random_uuid(),
@@ -107,13 +108,25 @@ create table staff (
 create table email_log (
   id uuid primary key default gen_random_uuid(),
   booking_id uuid references bookings(id),
-  kind text not null check (kind in ('confirmation', 'invoice', 'credit_note', 'update')),
+  kind text not null check (kind in ('confirmation', 'invoice', 'credit_note', 'update', 'overbooked', 'alert')),
   to_email text not null,
   provider_id text,
   status text not null,
   error text,
   created_at timestamptz not null default now()
 );
+create index email_log_booking on email_log (booking_id, kind, status);
+
+-- Payment problems that need a person (written by the webhook, shown to admins, also emailed to the operator).
+create table payment_alerts (
+  id uuid primary key default gen_random_uuid(),
+  booking_id uuid references bookings(id),
+  kind text not null check (kind in ('amount_mismatch', 'duplicate_payment', 'overbooked')),
+  details jsonb not null default '{}',
+  resolved_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index payment_alerts_open on payment_alerts (created_at) where resolved_at is null;
 
 insert into routes (id, code, name, destination_label) values
   ('route-lj', 'LJU-LJ', 'Ljubljana Airport → Ljubljana', 'Ljubljana — any address'),
