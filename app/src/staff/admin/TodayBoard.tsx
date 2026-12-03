@@ -2,16 +2,13 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Api } from '../../api/Api';
 import { formatEur } from '../../domain/money';
-import { addDaysYmd, formatLocal, localYmd, toUtcFromLocal } from '../../domain/time';
+import { addDaysYmd, dayRange, formatLocal, localYmd, toUtcFromLocal } from '../../domain/time';
 import { useLoad } from '../useLoad';
-import { SeatBar, SeatLegend, seatStats } from './SeatBar';
+import { SeatBar, SeatLegend } from './SeatBar';
+import { seatStats } from './seatStats';
 
 function Wrap({ to, ...rest }: { to: string | null } & React.HTMLAttributes<HTMLElement>) {
   return to ? <Link to={to} {...rest} /> : <div {...rest} />;
-}
-
-export function dayRange(ymd: string): [string, string] {
-  return [toUtcFromLocal(ymd, '00:00'), toUtcFromLocal(addDaysYmd(ymd, 1), '00:00')];
 }
 
 export function TodayBoard({ api, now, linkBase = '/admin' }: { api: Api; now: () => string; linkBase?: string | null }) {

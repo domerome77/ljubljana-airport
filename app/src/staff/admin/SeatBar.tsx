@@ -1,8 +1,5 @@
 import type { DepartureAdminView } from '../../api/Api';
-
-export function seatStats(d: DepartureAdminView): string {
-  return `sold ${d.soldSeats} · held ${d.heldSeats} · blocked ${d.blockedSeats} · free ${d.seatsLeft}`;
-}
+import { seatStats } from './seatStats';
 
 export function SeatBar({ d }: { d: DepartureAdminView }) {
   const pct = (n: number) => `${(n / Math.max(1, d.capacity)) * 100}%`;

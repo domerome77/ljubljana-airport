@@ -59,3 +59,8 @@ export function dayLabel(iso: string, nowIso: string): string {
 export function minutesUntil(iso: string, nowIso: string): number {
   return Math.round((Date.parse(iso) - Date.parse(nowIso)) / 60_000);
 }
+
+/** UTC [start, end) of a Ljubljana calendar day — 23 or 25 hours long on DST change days. */
+export function dayRange(ymd: string): [string, string] {
+  return [toUtcFromLocal(ymd, '00:00'), toUtcFromLocal(addDaysYmd(ymd, 1), '00:00')];
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PublicApi } from '../api/Api';
 import type { Product, PublicDeparture, Quote, RouteCode } from '../domain/types';
-import { fits, visibleFor } from './DepartureList';
+import { fits, visibleFor } from './departureFilters';
 
 export interface BookingSearch {
   route: RouteCode; setRoute: (r: RouteCode) => void;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatEurShort } from '../domain/money';
 import { dayLabel, formatLocal } from '../domain/time';
 import type { Product, PublicDeparture } from '../domain/types';
+import { fits, visibleFor } from './departureFilters';
 import { relativeIn, seatsText } from './format';
 
 export interface DepartureListProps {
@@ -12,16 +13,6 @@ export interface DepartureListProps {
   onSelect: (id: string) => void;
   now: string;
   initialVisible?: number;
-}
-
-/** A departure can take the request? */
-export function fits(d: PublicDeparture, product: Product, passengers: number): boolean {
-  if (product === 'private') return d.privatePrice !== null && passengers <= d.capacity;
-  return d.sharedFromPrice !== null && passengers <= d.seatsLeft;
-}
-
-export function visibleFor(departures: PublicDeparture[], product: Product): PublicDeparture[] {
-  return departures.filter((d) => (product === 'private' ? d.privatePrice !== null : d.sharedFromPrice !== null));
 }
 
 export function DepartureList({ departures, product, passengers, selectedId, onSelect, now, initialVisible = 6 }: DepartureListProps) {

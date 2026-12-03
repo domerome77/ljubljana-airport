@@ -4,7 +4,7 @@ import type { Product, RouteCode } from '../domain/types';
 import { DepartureList } from './DepartureList';
 import type { BookingSearch } from './useBookingSearch';
 
-export const ROUTE_OPTIONS: { code: RouteCode; label: string }[] = [
+const ROUTE_OPTIONS: { code: RouteCode; label: string }[] = [
   { code: 'LJU-LJ', label: 'Ljubljana — any address' },
   { code: 'LJU-BLED', label: 'Bled — any address' },
 ];

@@ -3,7 +3,8 @@ import type { Api } from '../../api/Api';
 import { formatEur } from '../../domain/money';
 import { formatLocal } from '../../domain/time';
 import { useLoad } from '../useLoad';
-import { SeatBar, seatStats } from './SeatBar';
+import { SeatBar } from './SeatBar';
+import { seatStats } from './seatStats';
 
 export function Manifest({ api }: { api: Api }) {
   const { id = '' } = useParams();

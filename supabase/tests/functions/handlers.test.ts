@@ -1,11 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { vi } from 'vitest';
-import { handleCreateCheckout, handleStaffAction, handleWebhook, type Deps } from '../../functions/_shared/handlers';
+import { handleCreateCheckout, handleStaffAction, handleWebhook, type Deps, type Documents } from '../../functions/_shared/handlers';
 
-const view = { ref: 'LJU-AAA111', status: 'paid', routeCode: 'LJU-LJ', routeName: 'Ljubljana Airport → Ljubljana', destinationLabel: 'x', departsAt: '2026-11-25T13:30:00Z',
+const view: Documents['view'] = { ref: 'LJU-AAA111', status: 'paid', routeCode: 'LJU-LJ', routeName: 'Ljubljana Airport → Ljubljana', destinationLabel: 'x', departsAt: '2026-11-25T13:30:00Z',
   product: 'shared', passengers: 1, amount: 12, lines: [], plate: 'LJ-AB-123', meetingPoint: { imageUrl: 'a.svg', text: 't' }, supportPhone: '1', buyerName: 'Ana', holdExpiresAt: null };
 const company = { name: 'Markun Borut d.o.o.', address: 'a', vatId: 'v', regNo: 'r', iban: 'i', email: 'e', phone: 'p' };
-const invoice = { kind: 'invoice', number: '2026-000001', issuedAt: '2026-11-25T12:00:00Z', serviceDate: '2026-11-25', company, buyer: { name: 'Ana', email: 'ana@example.com' },
+const invoice: NonNullable<Documents['invoice']> = { kind: 'invoice', number: '2026-000001', issuedAt: '2026-11-25T12:00:00Z', serviceDate: '2026-11-25', company, buyer: { name: 'Ana', email: 'ana@example.com' },
   lines: [{ description: 'd', qty: 1, unitGross: 12, gross: 12 }], vatRate: 0.095, net: 10.96, vat: 1.04, gross: 12, paymentMethod: 'revolut', refersTo: null };
 
 function deps(over: Partial<Deps['db']> = {}): Deps & { sent: { to: string; subject: string; attachments?: unknown[] }[] } {

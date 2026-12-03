@@ -1,0 +1,18 @@
+{
+  // Type-checks the Edge Functions and tests with Node tooling (Deno itself is not needed locally).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": ["vitest/globals"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true
+  },
+  "include": ["functions/**/*.ts", "tests/**/*.ts"]
+}

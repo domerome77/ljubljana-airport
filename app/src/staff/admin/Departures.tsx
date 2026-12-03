@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Api, DepartureAdminView } from '../../api/Api';
-import { addDaysYmd, formatLocal, localYmd, toUtcFromLocal } from '../../domain/time';
+import { addDaysYmd, dayRange, formatLocal, localYmd, toUtcFromLocal } from '../../domain/time';
 import { Modal } from '../Modal';
 import { errMsg, useLoad } from '../useLoad';
 import { DepartureForm } from './DepartureForm';
 import { RepeatDialog } from './RepeatDialog';
-import { seatStats } from './SeatBar';
-import { dayRange } from './TodayBoard';
+import { seatStats } from './seatStats';
 
 export function Departures({ api, now }: { api: Api; now: () => string }) {
   const [day, setDay] = useState(localYmd(now()));
